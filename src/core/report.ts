@@ -1,0 +1,175 @@
+// Price each swap against the market and add up the hidden cost.
+
+import { LAMPORTS, SOL_MINT } from './constants';
+import type { Confidence, PriceBook, RefPrice } from './pricing';
+import type { Swap } from './types';
+
+export interface PricedSwap {
+  swap: Swap;
+  soldRef: RefPrice | null;
+  boughtRef: RefPrice | null;
+  solRef: RefPrice | null;
+  /** Market value of what left the wallet / what came in, at the reference prices. */
+  valueInUsd: number | null;
+  valueOutUsd: number | null;
+  /** Value lost inside the swap: slippage, price impact, DEX and app fees taken in tokens. */
+  priceCostUsd: number | null;
+  priceCostLowUsd: number | null;
+  priceCostHighUsd: number | null;
+  priceCostBps: number | null;
+  baseFeeUsd: number | null;
+  priorityFeeUsd: number | null;
+  tipUsd: number | null;
+  otherFeeUsd: number | null;
+  totalCostUsd: number | null;
+  confidence: Confidence | 'none';
+  /** Reasons a number may be off; shown next to the row. */
+  flags: string[];
+  /** True when the row is used in the headline totals. */
+  counted: boolean;
+}
+
+const CONF_ORDER: Confidence[] = ['low', 'medium', 'high'];
+const minConf = (...c: Confidence[]) => CONF_ORDER[Math.min(...c.map((x) => CONF_ORDER.indexOf(x)))];
+
+/** Above this the row is almost surely not a plain swap (or a price is wrong). */
+const OUTLIER_BPS = 2500;
+
+export function priceSwap(swap: Swap, soldRef: RefPrice | null, boughtRef: RefPrice | null, solRef: RefPrice | null): PricedSwap {
+  const flags: string[] = [];
+  const sol = (lamports: number) => (solRef ? (lamports / LAMPORTS) * solRef.usd : null);
+  const baseFeeUsd = sol(swap.baseFeeLamports);
+  const priorityFeeUsd = sol(swap.priorityFeeLamports);
+  const tipUsd = sol(swap.tipLamports);
+  const otherFeeUsd = sol(swap.otherSolLamports);
+
+  let valueInUsd = null, valueOutUsd = null, priceCostUsd = null, lo = null, hi = null, bps = null;
+  let confidence: Confidence | 'none' = 'none';
+  if (soldRef && boughtRef) {
+    valueInUsd = swap.sold.amount * soldRef.usd;
+    valueOutUsd = swap.bought.amount * boughtRef.usd;
+    priceCostUsd = valueInUsd - valueOutUsd;
+    lo = swap.sold.amount * soldRef.low - swap.bought.amount * boughtRef.high;
+    hi = swap.sold.amount * soldRef.high - swap.bought.amount * boughtRef.low;
+    bps = valueInUsd > 0 ? (priceCostUsd / valueInUsd) * 1e4 : null;
+    confidence = minConf(soldRef.confidence, boughtRef.confidence);
+    for (const n of [...soldRef.notes, ...boughtRef.notes]) if (!flags.includes(n)) flags.push(n);
+    if (bps !== null && Math.abs(bps) > OUTLIER_BPS) {
+      confidence = 'low';
+      flags.push(`Cost of ${(bps / 100).toFixed(0)}% is too large to be normal slippage; check this one by hand.`);
+    }
+  } else {
+    flags.push('No Coingecko market price found near this time for one of the tokens.');
+  }
+  if (!swap.route.some((r) => !r.includes('…'))) {
+    flags.push('Program not recognised as a DEX; this may not be a swap.');
+    if (confidence !== 'none') confidence = 'low';
+  }
+  const fees = [baseFeeUsd, priorityFeeUsd, tipUsd, otherFeeUsd];
+  const feeSum = fees.every((x) => x !== null) ? (fees as number[]).reduce((a, b) => a + b, 0) : null;
+  const totalCostUsd = priceCostUsd !== null && feeSum !== null ? priceCostUsd + feeSum : null;
+  return {
+    swap,
+    soldRef,
+    boughtRef,
+    solRef,
+    valueInUsd,
+    valueOutUsd,
+    priceCostUsd,
+    priceCostLowUsd: lo,
+    priceCostHighUsd: hi,
+    priceCostBps: bps,
+    baseFeeUsd,
+    priorityFeeUsd,
+    tipUsd,
+    otherFeeUsd,
+    totalCostUsd,
+    confidence,
+    flags,
+    counted: confidence === 'high' || confidence === 'medium',
+  };
+}
+
+export async function priceSwapWithBook(book: PriceBook, swap: Swap): Promise<PricedSwap> {
+  const t = swap.blockTime;
+  const [soldRef, boughtRef, solRef] = await Promise.all([
+    book.priceAt(swap.sold.mint, t),
+    book.priceAt(swap.bought.mint, t),
+    book.priceAt(SOL_MINT, t),
+  ]);
+  return priceSwap(swap, soldRef, boughtRef, solRef);
+}
+
+export interface Bucket {
+  key: string;
+  swaps: number;
+  volumeUsd: number;
+  priceCostUsd: number;
+  feesUsd: number;
+  totalUsd: number;
+}
+
+export interface Summary {
+  swapsCounted: number;
+  swapsNotCounted: number;
+  volumeUsd: number;
+  priceCostUsd: number;
+  baseFeeUsd: number;
+  priorityFeeUsd: number;
+  tipUsd: number;
+  otherFeeUsd: number;
+  totalUsd: number;
+  /** Total hidden cost per $ traded, in basis points. */
+  totalBps: number;
+  byVia: Bucket[];
+  byToken: Bucket[];
+  byDay: Bucket[];
+}
+
+export function summarize(rows: PricedSwap[], symbol: (mint: string) => string): Summary {
+  const counted = rows.filter((r) => r.counted);
+  const add = (m: Map<string, Bucket>, key: string, r: PricedSwap) => {
+    const b = m.get(key) ?? { key, swaps: 0, volumeUsd: 0, priceCostUsd: 0, feesUsd: 0, totalUsd: 0 };
+    const fees = (r.totalCostUsd ?? 0) - (r.priceCostUsd ?? 0);
+    b.swaps++;
+    b.volumeUsd += r.valueInUsd ?? 0;
+    b.priceCostUsd += r.priceCostUsd ?? 0;
+    b.feesUsd += fees;
+    b.totalUsd += r.totalCostUsd ?? 0;
+    m.set(key, b);
+  };
+  const byVia = new Map<string, Bucket>();
+  const byToken = new Map<string, Bucket>();
+  const byDay = new Map<string, Bucket>();
+  const s = { volumeUsd: 0, priceCostUsd: 0, baseFeeUsd: 0, priorityFeeUsd: 0, tipUsd: 0, otherFeeUsd: 0, totalUsd: 0 };
+  for (const r of counted) {
+    s.volumeUsd += r.valueInUsd ?? 0;
+    s.priceCostUsd += r.priceCostUsd ?? 0;
+    s.baseFeeUsd += r.baseFeeUsd ?? 0;
+    s.priorityFeeUsd += r.priorityFeeUsd ?? 0;
+    s.tipUsd += r.tipUsd ?? 0;
+    s.otherFeeUsd += r.otherFeeUsd ?? 0;
+    s.totalUsd += r.totalCostUsd ?? 0;
+    add(byVia, r.swap.via ?? 'Unknown', r);
+    // The token side that is not SOL or a stablecoin is "the token traded".
+    const t = [r.swap.bought.mint, r.swap.sold.mint].find((m) => !BORING.has(m)) ?? r.swap.bought.mint;
+    add(byToken, symbol(t), r);
+    add(byDay, new Date(r.swap.blockTime * 1000).toISOString().slice(0, 10), r);
+  }
+  const sorted = (m: Map<string, Bucket>) => [...m.values()].sort((a, b) => b.totalUsd - a.totalUsd);
+  return {
+    swapsCounted: counted.length,
+    swapsNotCounted: rows.length - counted.length,
+    ...s,
+    totalBps: s.volumeUsd > 0 ? (s.totalUsd / s.volumeUsd) * 1e4 : 0,
+    byVia: sorted(byVia),
+    byToken: sorted(byToken),
+    byDay: [...byDay.values()].sort((a, b) => a.key.localeCompare(b.key)),
+  };
+}
+
+const BORING = new Set([
+  SOL_MINT,
+  'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+  'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB',
+]);
