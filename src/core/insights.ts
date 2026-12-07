@@ -93,7 +93,7 @@ export function insights(rows: PricedSwap[], s: Summary): Insight[] {
       title: `Your most expensive swap cost ${usd(worstRow.totalCostUsd!)}`,
       detail: `${new Date(worstRow.swap.blockTime * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC, ${bps(
         worstRow.priceCostBps ?? 0,
-      )} lost in the swap. It is highlighted in the table below.`,
+      )} lost in the swap. It is marked in the Swaps tab.`,
     });
   }
   return out;

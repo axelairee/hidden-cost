@@ -108,25 +108,28 @@ const openRow = new Set<string>();
 function render(v: View) {
   view = v;
   $('report').hidden = false;
+  showTab('overview');
   meta = v.meta;
   const s = summarize(v.rows, sym);
   const short = shortAddr(v.wallet);
   const saved = v.sample ? new Date(v.sample.generatedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
   $('status').innerHTML = v.sample
-    ? `<span class="tag">Sample</span> Public wallet <b>${short}</b> · last ${v.txScanned} txs · saved ${saved} <button type="button" id="rerun">Run it live</button>`
-    : `<span class="tag live">Live</span> Wallet <b>${short}</b> · last ${v.txScanned} txs`;
+    ? `<span class="addr">${short}</span><span class="badge">Sample</span><span>Public wallet</span><span class="sep">·</span><span>last ${v.txScanned} transactions</span><span class="sep">·</span><span>saved ${saved}</span><button type="button" id="rerun">Run it live</button>`
+    : `<span class="addr">${short}</span><span class="badge live">Live</span><span>last ${v.txScanned} transactions</span>`;
+  $('avatar').style.background = avatarFor(v.wallet);
+  $('swap-count').textContent = String(v.rows.length);
   $('rerun')?.addEventListener('click', () => start(v.wallet));
 
   $('finding').innerHTML =
     s.swapsCounted === 0
       ? `<span class="none">${v.rows.length ? 'No swap here could be priced with confidence.' : `No plain swaps in the last ${v.txScanned} transactions.`}</span>`
-      : `<span class="kicker">This wallet lost</span><span class="big">${usd(s.totalUsd)}</span><span class="sub">on <b>${usd(s.volumeUsd)}</b> of swaps · <b>${per100(s.totalBps)}</b> for every $100 traded · ${s.swapsCounted} of ${v.rows.length} swaps counted</span>`;
+      : `<span class="label">Hidden cost</span><span class="big"><em>${usd(s.totalUsd)}</em></span><span class="sub"><b>${per100(s.totalBps)}</b> per $100 traded, on <b>${usd(s.volumeUsd)}</b> across ${s.swapsCounted} swaps${v.rows.length > s.swapsCounted ? ` (${v.rows.length - s.swapsCounted} low-confidence left out)` : ''}</span>`;
 
   const kinds = [
-    { k: 'Lost inside swaps', v: s.priceCostUsd, c: '#ff5c7a', d: 'slippage, impact, token fees' },
-    { k: 'Priority fees', v: s.priorityFeeUsd, c: '#9945ff', d: 'paid to land faster' },
-    { k: 'Network fees', v: s.baseFeeUsd, c: '#5b8cff', d: '5,000 lamports a signature' },
-    { k: 'Tips and app fees', v: s.tipUsd + s.otherFeeUsd, c: '#14f195', d: 'Jito tips, SOL app fees' },
+    { k: 'Lost inside swaps', v: s.priceCostUsd, c: '#f2546d', d: 'slippage, impact, token fees' },
+    { k: 'Priority fees', v: s.priorityFeeUsd, c: '#8b7cf6', d: 'paid to land faster' },
+    { k: 'Network fees', v: s.baseFeeUsd, c: '#5b8def', d: '5,000 lamports a signature' },
+    { k: 'Tips and app fees', v: s.tipUsd + s.otherFeeUsd, c: '#e8a33d', d: 'Jito tips, SOL app fees' },
   ];
   const pos = kinds.reduce((a2, p) => a2 + Math.max(0, p.v), 0) || 1;
   $('mix').innerHTML =
@@ -135,7 +138,7 @@ function render(v: View) {
       : `<div class="track">${kinds.filter((p) => p.v > 0).map((p) => `<span style="width:${(p.v / pos) * 100}%;background:${p.c}"></span>`).join('')}</div>` +
         `<div class="keys">${kinds.map((p) => `<span><i style="background:${p.c}"></i>${p.k} ${p.v > 0 ? pct(p.v / pos) : '0%'}</span>`).join('')}</div>`;
   $('figures').innerHTML = kinds
-    .map((p) => `<div class="card"><span class="k"><i style="background:${p.c}"></i>${p.k}</span><span class="v${p === kinds[0] ? ' cost' : ''}">${usd(p.v)}</span><small>${p.d}</small></div>`)
+    .map((p) => `<div class="panel"><span class="k"><i style="background:${p.c}"></i>${p.k}</span><span class="v${p === kinds[0] ? ' cost' : ''}">${usd(p.v)}</span><small>${p.d}</small></div>`)
     .join('');
 
   $('insights').innerHTML =
@@ -193,7 +196,8 @@ function drawScatter() {
   const W = scatterBox.clientWidth;
   const H = scatterBox.clientHeight;
   const rows = v.rows.filter((r) => r.totalCostUsd !== null && r.valueInUsd);
-  if (!rows.length || W === 0) {
+  if (W === 0) return;
+  if (!rows.length) {
     scatterBox.innerHTML = '<p class="hint">No priced swaps to draw.</p>';
     return;
   }
@@ -256,6 +260,7 @@ function drawScatter() {
     bindTip(c, () => `<b>${time(r.swap.blockTime)} UTC</b><br>${amt(r.swap.sold.amount)} ${esc(sym(r.swap.sold.mint))} → ${amt(r.swap.bought.amount)} ${esc(sym(r.swap.bought.mint))}<br>Value ${usd(r.valueInUsd)}, cost ${usd(r.totalCostUsd)} (${per100(bps(r))} per $100)<br>Confidence: ${r.confidence}`);
     c.addEventListener('click', () => {
       openRow.add(r.swap.signature);
+      showTab('swaps');
       if (!r.counted) $<HTMLInputElement>('show-low').checked = true;
       renderTable();
       document.querySelector(`tr[data-sig="${r.swap.signature}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -326,6 +331,22 @@ function renderTable() {
     });
     tbody.append(tr, det);
   }
+}
+
+// ---------- tabs ----------
+function showTab(name: string) {
+  document.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
+  document.querySelectorAll<HTMLElement>('.tab').forEach((p) => (p.hidden = p.dataset.panel !== name));
+}
+document.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab!)));
+
+/** A stable two-colour avatar from the address, like wallet apps show. */
+function avatarFor(addr: string) {
+  let h = 0;
+  for (const ch of addr) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const a = h % 360;
+  const b = (a + 40 + ((h >> 9) % 80)) % 360;
+  return `linear-gradient(135deg, hsl(${a} 55% 55%), hsl(${b} 60% 35%))`;
 }
 
 // ---------- wiring ----------

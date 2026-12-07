@@ -5,7 +5,7 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: 2 });
 await page.goto(wallet ? `${url}/?wallet=${wallet}` : url);
 await page.waitForSelector('#figures div', { timeout: 30_000 });
-if (wallet) await page.waitForFunction(() => document.getElementById('status')!.textContent!.startsWith('Live'), null, { timeout: 240_000 });
+if (wallet) await page.waitForFunction(() => !!document.querySelector('#status .badge.live'), null, { timeout: 240_000 });
 await page.waitForTimeout(1500);
 const shot = async (sel: string, file: string) => {
   const el = page.locator(sel).first();
@@ -16,10 +16,12 @@ const clipFrom = async (sel: string, file: string, height: number, pad = 24) => 
   const top = await page.evaluate((s) => document.querySelector(s)!.getBoundingClientRect().top + scrollY, sel);
   await page.screenshot({ path: `docs/${file}`, clip: { x: 0, y: top - pad, width: 1360, height }, fullPage: true });
 };
-await clipFrom('.hero h1', 'screenshot-report.png', 1500, 40);
-await page.locator('#swaps tbody tr.main.worst').click();
-await clipFrom('.swaps', 'screenshot-swaps.png', 900);
+await page.screenshot({ path: 'docs/screenshot-report.png', clip: { x: 0, y: 0, width: 1360, height: 1400 }, fullPage: true });
 await shot('.two', 'screenshot-breakdown.png');
+await page.click('[data-tab=swaps]');
+await page.locator('#swaps tbody tr.main.worst').click();
+await clipFrom('.tabs', 'screenshot-swaps.png', 900);
+await page.click('[data-tab=method]');
 await shot('#method', 'screenshot-method.png');
 await browser.close();
 console.log('done');
