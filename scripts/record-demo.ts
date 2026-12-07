@@ -77,22 +77,33 @@ async function scrollTo(sel: string, offset = 90) {
   await wait(1.2);
 }
 
-// 1. Landing
+// 1. Landing: the page opens on a saved sample report.
 await page.goto(url);
+await page.waitForSelector('#figures div');
 await wait(1);
 await caption(page, 'Every Solana swap has a cost you don’t see on the swap screen.', 4);
 await caption(page, 'Hidden Cost measures it, swap by swap, against Coingecko market prices.', 4);
+await scrollTo('#report', 20);
+await caption(page, 'The page opens on a real report from a public wallet: $0.60 lost for every $100 traded.', 6);
+await scrollTo('.main-grid', 20);
+await caption(page, 'Each dot is one swap: what it cost per $100. Bigger dots are bigger trades.', 6);
+await moveTo('#split .row');
+await caption(page, 'Where it went: lost inside the swap, priority fees, network fees, tips, app fees.', 6);
+await moveTo('#insights p');
+await caption(page, 'Plain findings from the numbers, like which app or token costs more.', 6);
 
-// 2. Paste a wallet
+// 2. Run a wallet live
+await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
+await wait(1);
 await moveTo('#wallet');
 await page.click('#wallet');
-await caption(page, 'Paste any wallet address, or connect Phantom (read-only, nothing is signed).', 1);
+await caption(page, 'Now a live run: paste any wallet, or connect Phantom (read-only, nothing is signed).', 1);
 await page.keyboard.type(wallet, { delay: 25 });
 await wait(1.5);
 await moveTo('button.primary');
 await page.click('button.primary');
 await caption(page, 'It reads the wallet’s recent transactions from Solana and keeps the plain swaps…', 5);
-// While it loads, explain the method (stop as soon as the report is ready).
+const isLive = () => page.evaluate(() => document.getElementById('status')!.textContent!.startsWith('Live'));
 const loading = [
   '…then prices both sides of each swap with Coingecko 1-minute on-chain candles.',
   'The reference is the last price before the swap’s minute, so your own trade can’t move it.',
@@ -100,38 +111,25 @@ const loading = [
   'Priority fees, Jito tips and app fees paid in SOL are counted separately.',
   'Refundable rent for token accounts is not a cost, so it is left out.',
 ];
-for (let i = 0; ; i++) {
-  const ready = await page.locator('#report:not([hidden])').count();
-  if (ready) break;
+for (let i = 0; !(await isLive()); i++) {
   if (i >= loading.length) {
-    await page.waitForSelector('#report:not([hidden])', { timeout: 240_000 });
+    await page.waitForFunction(() => document.getElementById('status')!.textContent!.startsWith('Live'), null, { timeout: 240_000 });
     break;
   }
   await caption(page, loading[i], 0);
-  // Show each line ~5 s, but move on as soon as the report appears.
-  await page.waitForSelector('#report:not([hidden])', { timeout: 5000 }).catch(() => {});
+  await page.waitForFunction(() => document.getElementById('status')!.textContent!.startsWith('Live'), null, { timeout: 5000 }).catch(() => {});
 }
 await wait(1.5);
 
-// 3. Headline
-await scrollTo('#report', 80);
-await caption(page, 'The total hidden cost, and the cost per $100 traded.', 5);
-await moveTo('#stack');
-await caption(page, 'Where it went: lost inside the swap, priority fees, network fees, Jito tips, app fees.', 6);
-
-// 4. Findings
-await scrollTo('#insights', 120);
-await caption(page, 'Plain findings computed from the numbers, like which app or token costs more.', 7);
-
-// 5. Breakdowns
-await scrollTo('.grid2', 100);
-await moveTo('#by-via .row');
+// 3. The live report
+await scrollTo('#report', 20);
+await caption(page, 'The total hidden cost for this wallet, and the cost per $100 traded.', 5);
+await scrollTo('.two', 60);
+await moveTo('#by-via tbody tr');
 await caption(page, 'Cost per $100 traded, by app or route and by token.', 6);
-await scrollTo('#by-day', 160);
-await caption(page, 'And over time.', 3);
 
-// 6. The table: traceable numbers
-await scrollTo('#swaps', 140);
+// 4. The table: traceable numbers
+await scrollTo('.swaps', 40);
 await caption(page, 'Every swap, with its value, what it lost, and the fees.', 5);
 await moveTo('#swaps tbody tr.main');
 await page.click('#swaps tbody tr.main');
@@ -139,7 +137,7 @@ await wait(0.8);
 await caption(page, 'Click a row: the reference price, its Coingecko pool, the candle time and a ± range.', 7);
 await caption(page, 'Each row links to the transaction on Solscan, so anyone can check it.', 5);
 
-// 7. Risk handling
+// 5. Risk handling
 const low = page.locator('#swaps tbody tr.main.lowconf').first();
 if (await low.count()) {
   await low.scrollIntoViewIfNeeded();
@@ -149,8 +147,8 @@ if (await low.count()) {
   await caption(page, 'Thin pool or stale price? The row is flagged low confidence, says why, and stays out of the totals.', 7);
 }
 
-// 8. Method + tests
-await scrollTo('#method', 80);
+// 6. Method + tests
+await scrollTo('#method', 0);
 await caption(page, 'The method is on the page. Tests check parsed swaps against Coingecko’s own trade records.', 7);
 await caption(page, 'Hidden Cost: built for the Long Tail hackathon. Coingecko data + Solana on-chain data.', 5);
 await caption(page, '', 1);

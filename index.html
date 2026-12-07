@@ -3,132 +3,131 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Hidden Cost: what your Solana swaps really cost</title>
-    <meta name="description" content="Paste a Solana wallet. See how much each swap lost to slippage, price impact, priority fees and tips, priced against Coingecko market data." />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23191919'/><path d='M8 22 L14 14 L18 18 L24 9' stroke='%23338ced' stroke-width='3' fill='none' stroke-linecap='round'/></svg>" />
-    <link rel="stylesheet" href="/src/web/style.css" />
+    <title>Hidden Cost</title>
+    <meta name="description" content="Paste a Solana wallet. See what each swap lost to slippage, price impact, priority fees and tips, priced against Coingecko market data." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23e3120b'/><text x='16' y='23' font-family='Georgia,serif' font-size='19' font-weight='700' fill='white' text-anchor='middle'>H</text></svg>" />
   </head>
   <body>
-    <header class="top">
-      <div class="wrap">
-        <div class="brand"><span class="logo"></span>Hidden Cost</div>
-        <nav><a href="#method">How it works</a><a href="https://github.com/axelairee/hidden-cost" target="_blank" rel="noopener">GitHub</a></nav>
+    <header class="band top">
+      <div class="top-in">
+        <a class="tab" href="/">Hidden Cost</a>
+        <nav><a href="#method">Method</a><a href="https://github.com/axelairee/hidden-cost" target="_blank" rel="noopener">GitHub</a></nav>
       </div>
     </header>
 
-    <main class="wrap">
-      <section class="hero">
-        <h1>What did your Solana swaps <em>really</em> cost?</h1>
-        <p class="lead">
-          The fee you see is not the cost you pay. Paste a wallet and every swap is compared with the market
-          price at that minute, from Coingecko on-chain data. Slippage, price impact, priority fees, tips and app
-          fees, all added up and linked to the transaction.
-        </p>
-        <form id="form" class="search" autocomplete="off">
-          <input id="wallet" name="wallet" placeholder="Solana wallet address" spellcheck="false" aria-label="Solana wallet address" />
-          <select id="limit" aria-label="How many transactions">
-            <option value="50">Last 50 tx</option>
-            <option value="100" selected>Last 100 tx</option>
-            <option value="250">Last 250 tx</option>
-          </select>
-          <button type="submit" class="primary">Check swaps</button>
-        </form>
-        <div class="alt">
-          <button type="button" id="connect" class="ghost">Connect Phantom</button>
-          <span class="or">or</span>
-          <button type="button" id="sample" class="link">try a sample wallet</button>
-        </div>
-        <p class="fineprint">Read-only. Connecting a wallet only reads its public address; nothing is signed or sent.</p>
-      </section>
-
-      <section id="progress" class="card progress" hidden>
+    <section class="band hero">
+      <h1>The fee on the swap screen is not what your swap cost.</h1>
+      <p class="lead"><span>Paste a Solana wallet. Each swap is priced against the market at that minute with Coingecko on-chain data, so you see what slippage, price impact, priority fees and tips really took.</span></p>
+      <form id="form" class="search" autocomplete="off">
+        <label class="sr" for="wallet">Solana wallet address</label>
+        <input id="wallet" name="wallet" placeholder="Paste a Solana wallet address" spellcheck="false" />
+        <label class="sr" for="limit">Transactions to read</label>
+        <select id="limit">
+          <option value="50">Last 50 transactions</option>
+          <option value="100" selected>Last 100 transactions</option>
+          <option value="250">Last 250 transactions</option>
+        </select>
+        <button type="submit" id="go" class="primary">Check swaps</button>
+        <button type="button" id="connect" class="ghost">Connect Phantom</button>
+      </form>
+      <p class="fine">Read-only. Phantom only shares your public address; nothing is signed or sent.</p>
+      <div id="progress" class="progress" hidden>
         <div class="bar"><div id="bar-fill"></div></div>
         <p id="progress-text">Starting…</p>
-      </section>
-
+      </div>
       <p id="error" class="error" hidden></p>
+    </section>
 
-      <section id="report" hidden>
-        <div class="headline card">
-          <div class="big">
-            <div class="label">Hidden cost</div>
-            <div id="total" class="value">-</div>
-            <div id="total-sub" class="sub"></div>
-          </div>
-          <div class="split">
-            <div class="label">Where it went</div>
-            <div id="stack" class="stack" role="img"></div>
-            <ul id="legend" class="legend"></ul>
-          </div>
+    <main id="report" class="band report">
+      <p id="status" class="status"></p>
+      <h2 id="finding" class="finding"></h2>
+      <div id="figures" class="figures"></div>
+
+      <div class="main-grid">
+        <section class="chart-block">
+          <h3>Cost of each swap, per $100 traded</h3>
+          <p class="hint">Each dot is a swap; bigger dots are bigger trades. Hollow dots are low confidence and left out of the totals. A dot above the top line is drawn at the edge, with its value.</p>
+          <div id="scatter" class="fig"></div>
+        </section>
+        <aside class="side">
+          <h3>Where it went</h3>
+          <div id="split" class="split"></div>
+          <h3 class="gap">What stands out</h3>
+          <div id="insights" class="insights"></div>
+        </aside>
+      </div>
+
+      <div class="two">
+        <section>
+          <h3>By app or route</h3>
+          <div class="scroll"><table id="by-via" class="mini"></table></div>
+        </section>
+        <section>
+          <h3>By token traded</h3>
+          <div class="scroll"><table id="by-token" class="mini"></table></div>
+        </section>
+      </div>
+
+      <section class="swaps">
+        <div class="table-head">
+          <h3>Every swap</h3>
+          <label class="toggle"><input type="checkbox" id="show-low" checked /> Show low-confidence rows</label>
         </div>
-
-        <div id="insights" class="insights"></div>
-
-        <div class="grid2">
-          <div class="card">
-            <h2>By app or route</h2>
-            <p class="hint">Cost per $100 traded</p>
-            <div id="by-via" class="bars"></div>
-          </div>
-          <div class="card">
-            <h2>By token</h2>
-            <p class="hint">Cost per $100 traded</p>
-            <div id="by-token" class="bars"></div>
-          </div>
+        <p class="hint">Select a row to see both reference prices, the Coingecko pool and candle behind them, and the sum.</p>
+        <div class="scroll">
+          <table id="swaps" class="stack">
+            <thead>
+              <tr>
+                <th>Time (UTC)</th>
+                <th>Swap</th>
+                <th>Via</th>
+                <th class="num">Value</th>
+                <th class="num">Lost in swap</th>
+                <th class="num">Fees and tips</th>
+                <th class="num">Total</th>
+                <th>Confidence</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
         </div>
-
-        <div class="card">
-          <h2>Over time</h2>
-          <p class="hint">Hidden cost per day (counted swaps)</p>
-          <div id="by-day" class="daychart"></div>
-        </div>
-
-        <div class="card">
-          <div class="table-head">
-            <h2>Every swap</h2>
-            <label class="toggle"><input type="checkbox" id="show-low" checked /> show low-confidence rows</label>
-          </div>
-          <p class="hint">Click a row to see the reference prices and where they came from.</p>
-          <div class="table-wrap">
-            <table id="swaps">
-              <thead>
-                <tr>
-                  <th>Time (UTC)</th>
-                  <th>Swap</th>
-                  <th>Via</th>
-                  <th class="num">Value</th>
-                  <th class="num">Lost in swap</th>
-                  <th class="num">Fees &amp; tips</th>
-                  <th class="num">Total</th>
-                  <th>Confidence</th>
-                </tr>
-              </thead>
-              <tbody></tbody>
-            </table>
-          </div>
-          <p id="skipped" class="hint"></p>
-        </div>
-
-        <p class="attribution">
-          Market prices: <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Price data by CoinGecko</a>
-          (on-chain DEX OHLCV, network <code>solana</code>). Transactions: Solana RPC. <span id="calls"></span>
-        </p>
-      </section>
-
-      <section id="method" class="card method">
-        <h2>How it works</h2>
-        <ol>
-          <li><b>Read the wallet.</b> The app pulls recent transactions from Solana and keeps the plain swaps: one token out, one token in. Wrapped and native SOL count as one; refundable rent for token accounts is not a cost.</li>
-          <li><b>Find the market price.</b> For each token it picks a reference pool from Coingecko on-chain data. Pools are ranked by the lower of liquidity and 24h volume, so pools with fake liquidity drop out. The reference is the close of the last 1-minute candle before the swap's minute, so your own trade cannot move it.</li>
-          <li><b>Price the swap.</b> <i>Lost in swap</i> = market value of what you sold − market value of what you got. That holds slippage, price impact, and DEX or app fees taken in tokens. Network fee, priority fee, Jito tips and known app fees paid in SOL are added on top.</li>
-          <li><b>Show the doubt.</b> The swap minute's high and low give a range for each number. Rows are graded <span class="conf high">high</span> <span class="conf medium">medium</span> <span class="conf low">low</span> by pool depth, how fresh the last market trade was, and how much the price moved. Only high and medium rows go into the totals.</li>
-        </ol>
-        <p class="hint">Not financial advice. Numbers are estimates from public data; every row links to the transaction on Solscan so you can check it.</p>
+        <p id="skipped" class="hint"></p>
       </section>
     </main>
 
-    <footer class="wrap foot">
-      Built for the Long Tail hackathon (Coingecko × Superteam), Dec 2026. <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Price data by CoinGecko</a>.
+    <section id="method" class="band method">
+      <h2>How the numbers are made</h2>
+      <div class="steps">
+        <div>
+          <h3>Read the wallet</h3>
+          <p>Recent transactions come from Solana. A swap is one token out and one token in; wrapped and native SOL count as one, and refundable account rent is not a cost. A swap whose output mostly goes on to another wallet is left out.</p>
+        </div>
+        <div>
+          <h3>Take the price before the trade</h3>
+          <svg class="candles" viewBox="0 0 220 96" role="img" aria-label="Three one-minute candles; the close of the one before the trade minute is the reference">
+            <g class="c"><line x1="20" y1="30" x2="20" y2="74"/><rect x="12" y="44" width="16" height="22"/></g>
+            <g class="c"><line x1="56" y1="34" x2="56" y2="72"/><rect x="48" y="40" width="16" height="22"/></g>
+            <g class="c trade"><line x1="184" y1="10" x2="184" y2="84"/><rect x="176" y="20" width="16" height="46"/></g>
+            <line class="ref" x1="64" y1="40" x2="214" y2="40"/>
+            <text x="72" y="34">reference price</text>
+            <text x="150" y="95">trade minute</text>
+          </svg>
+          <p>The reference is the close of the last 1-minute Coingecko candle before the swap's minute, so the trade cannot move its own benchmark. Pools rank by the lower of liquidity and 24h volume, which drops pools with fake liquidity.</p>
+        </div>
+        <div>
+          <h3>Price the swap</h3>
+          <p><b>Lost in swap</b> is the market value of what left the wallet minus the market value of what came in: slippage, price impact and fees taken in tokens. When both tokens share a pool, that pool's exchange rate is used. Network fee, priority fee, Jito tips and known app fees in SOL go on top.</p>
+        </div>
+        <div>
+          <h3>Grade the doubt</h3>
+          <p>The trade minute's high and low give each number a range. Rows are graded <span class="conf high">high</span> <span class="conf medium">medium</span> <span class="conf low">low</span> by pool depth, how fresh the last market trade was and how far the price moved. Only high and medium rows count.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="band foot">
+      <p><a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Price data by CoinGecko</a> (on-chain DEX OHLCV, network solana). Transactions from Solana RPC. <span id="calls"></span></p>
+      <p>Estimates from public data, not financial advice. Every row links to its transaction on Solscan. Built for the Long Tail hackathon (Coingecko × Superteam), December 2026.</p>
     </footer>
     <div id="tooltip" class="tooltip" hidden></div>
     <script type="module" src="/src/web/main.ts"></script>

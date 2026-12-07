@@ -2,17 +2,17 @@
 
 **What did your Solana swaps really cost?**
 
-Paste a Solana wallet (or connect Phantom). Hidden Cost reads the wallet's recent swaps and compares each one with the market price at that minute, using Coingecko on-chain data. It adds up what the swap lost to slippage, price impact and fees taken in tokens, plus the priority fees, Jito tips and app fees paid in SOL. You see the total per app, per token and per day.
+Paste a Solana wallet (or connect Phantom). Hidden Cost reads the wallet's recent swaps and compares each one with the market price at that minute, using Coingecko on-chain data. It adds up what the swap lost to slippage, price impact and fees taken in tokens, plus the priority fees, Jito tips and app fees paid in SOL. You see every swap on a chart, and the totals per app and per token.
 
 Every number can be checked. Each row links to the transaction on Solscan and shows the reference price, the pool it came from, the candle time and an error range. Rows with thin or stale market data get a low-confidence flag and are left out of the totals.
 
-- Live demo: **https://hidden-cost.pages.dev** (press "try a sample wallet", or open https://hidden-cost.pages.dev/?wallet=DJT1uEFuseGT8GBu8trBU9ocLHXXrRvCRSk3QKn7Xac4)
+- Live demo: **https://hidden-cost.pages.dev** (opens on a saved report for a sample wallet; press "Run it live" or paste any wallet)
 - Demo video (3 min): _link added after recording_
 - Track: Long Tail hackathon, Trading & Financial Markets (Coingecko × Superteam)
 
 > **Built Dec 1–15, 2026** for the Long Tail hackathon. All code in this repo was written during the hackathon. It is a new project, not an extension of an earlier one.
 
-![Report: total hidden cost, where it went, findings, per app and per token](docs/screenshot-report.png)
+![Report: total hidden cost, every swap on a chart, where it went, findings](docs/screenshot-report.png)
 
 ![Every swap with its reference prices, pool, candle and error range](docs/screenshot-swaps.png)
 
@@ -121,6 +121,7 @@ More screenshots: [breakdown](docs/screenshot-breakdown.png), [method](docs/scre
 src/core/parse.ts      transaction -> wallet-side swap (legs, fees, tips, rent, route)
 src/core/pricing.ts    Coingecko candles -> arrival price, band, confidence
 src/core/report.ts     cost per swap, totals per app / token / day
+scripts/snapshot.ts    saves the sample report the page opens on (public/sample.json)
 src/core/insights.ts   plain-language findings from the totals
 src/core/coingecko.ts  Coingecko on-chain endpoints and pool ranking
 src/web/               the page (TypeScript + Vite, no framework)
