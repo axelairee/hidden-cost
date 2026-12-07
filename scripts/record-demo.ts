@@ -87,7 +87,7 @@ await scrollTo('#report', 20);
 await caption(page, 'The page opens on a real report from a public wallet: $0.60 lost for every $100 traded.', 6);
 await scrollTo('.main-grid', 20);
 await caption(page, 'Each dot is one swap: what it cost per $100. Bigger dots are bigger trades.', 6);
-await moveTo('#split .row');
+await moveTo('#mix');
 await caption(page, 'Where it went: lost inside the swap, priority fees, network fees, tips, app fees.', 6);
 await moveTo('#insights p');
 await caption(page, 'Plain findings from the numbers, like which app or token costs more.', 6);

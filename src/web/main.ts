@@ -111,28 +111,33 @@ function render(v: View) {
   meta = v.meta;
   const s = summarize(v.rows, sym);
   const short = shortAddr(v.wallet);
+  const saved = v.sample ? new Date(v.sample.generatedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
   $('status').innerHTML = v.sample
-    ? `Sample report for a public wallet, <b>${short}</b>: last ${v.txScanned} transactions, saved ${new Date(v.sample.generatedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}. <button type="button" id="rerun">Run it live</button>`
-    : `Live report for <b>${short}</b>: last ${v.txScanned} transactions.`;
+    ? `<span class="tag">Sample</span> Public wallet <b>${short}</b> · last ${v.txScanned} txs · saved ${saved} <button type="button" id="rerun">Run it live</button>`
+    : `<span class="tag live">Live</span> Wallet <b>${short}</b> · last ${v.txScanned} txs`;
   $('rerun')?.addEventListener('click', () => start(v.wallet));
 
-  $('finding').textContent =
+  $('finding').innerHTML =
     s.swapsCounted === 0
-      ? v.rows.length
-        ? 'No swap here could be priced with confidence.'
-        : `No plain swaps in the last ${v.txScanned} transactions.`
-      : `${usd(s.totalUsd)} lost on ${usd(s.volumeUsd)} of swaps: ${per100(s.totalBps)} for every $100 traded.`;
+      ? `<span class="none">${v.rows.length ? 'No swap here could be priced with confidence.' : `No plain swaps in the last ${v.txScanned} transactions.`}</span>`
+      : `<span class="kicker">This wallet lost</span><span class="big">${usd(s.totalUsd)}</span><span class="sub">on <b>${usd(s.volumeUsd)}</b> of swaps · <b>${per100(s.totalBps)}</b> for every $100 traded · ${s.swapsCounted} of ${v.rows.length} swaps counted</span>`;
 
-  const fig = (k: string, val: string, sub = '', cls = '') => `<div><span class="k">${k}</span><span class="v ${cls}">${val}</span><small>${sub}</small></div>`;
-  $('figures').innerHTML = [
-    fig('Lost inside swaps', usd(s.priceCostUsd), 'slippage, impact, token fees', 'cost'),
-    fig('Priority fees', usd(s.priorityFeeUsd), 'paid to land faster'),
-    fig('Network fees', usd(s.baseFeeUsd), '5,000 lamports a signature'),
-    fig('Tips and app fees', usd(s.tipUsd + s.otherFeeUsd), 'Jito tips, SOL app fees'),
-    fig('Swaps counted', `${s.swapsCounted}<span style="font-size:.6em;color:var(--ink2)"> of ${v.rows.length}</span>`, `${v.rows.length - s.swapsCounted} low confidence`),
-  ].join('');
+  const kinds = [
+    { k: 'Lost inside swaps', v: s.priceCostUsd, c: '#ff5c7a', d: 'slippage, impact, token fees' },
+    { k: 'Priority fees', v: s.priorityFeeUsd, c: '#9945ff', d: 'paid to land faster' },
+    { k: 'Network fees', v: s.baseFeeUsd, c: '#5b8cff', d: '5,000 lamports a signature' },
+    { k: 'Tips and app fees', v: s.tipUsd + s.otherFeeUsd, c: '#14f195', d: 'Jito tips, SOL app fees' },
+  ];
+  const pos = kinds.reduce((a2, p) => a2 + Math.max(0, p.v), 0) || 1;
+  $('mix').innerHTML =
+    s.swapsCounted === 0
+      ? ''
+      : `<div class="track">${kinds.filter((p) => p.v > 0).map((p) => `<span style="width:${(p.v / pos) * 100}%;background:${p.c}"></span>`).join('')}</div>` +
+        `<div class="keys">${kinds.map((p) => `<span><i style="background:${p.c}"></i>${p.k} ${p.v > 0 ? pct(p.v / pos) : '0%'}</span>`).join('')}</div>`;
+  $('figures').innerHTML = kinds
+    .map((p) => `<div class="card"><span class="k"><i style="background:${p.c}"></i>${p.k}</span><span class="v${p === kinds[0] ? ' cost' : ''}">${usd(p.v)}</span><small>${p.d}</small></div>`)
+    .join('');
 
-  renderSplit(s);
   $('insights').innerHTML =
     insights(v.rows, s)
       .map((i) => `<p><b>${esc(i.title)}</b><span>${esc(i.detail)}</span></p>`)
@@ -151,23 +156,6 @@ function render(v: View) {
   ].filter(Boolean);
   $('skipped').textContent = `${v.txScanned} transactions read. Left out: ${parts.join(', ') || 'none'}.`;
   $('calls').textContent = `${v.cgCalls} Coingecko API calls for this report.`;
-}
-
-function renderSplit(s: Summary) {
-  const parts = [
-    { k: 'Lost inside the swap', v: s.priceCostUsd },
-    { k: 'Priority fees', v: s.priorityFeeUsd },
-    { k: 'Network fees', v: s.baseFeeUsd },
-    { k: 'Jito tips', v: s.tipUsd },
-    { k: 'App fees in SOL', v: s.otherFeeUsd },
-  ];
-  const total = parts.reduce((a, p) => a + Math.max(0, p.v), 0) || 1;
-  $('split').innerHTML = parts
-    .map(
-      (p, i) =>
-        `<div class="row${i === 0 ? ' first' : ''}"><span>${p.k} <small>${p.v > 0 ? pct(p.v / total) : ''}</small></span><b>${usd(p.v)}</b><div class="track"><div class="fill" style="width:${(Math.max(0, p.v) / total) * 100}%"></div></div></div>`,
-    )
-    .join('');
 }
 
 function renderMini(id: string, head: string, buckets: Summary['byVia']) {
@@ -306,7 +294,7 @@ function renderTable() {
     tr.innerHTML = `
       <td data-l="Time"><span class="cv">${time(w.blockTime)}<small><a href="https://solscan.io/tx/${w.signature}" target="_blank" rel="noopener">${shortAddr(w.signature)} on Solscan</a></small></span></td>
       <td data-l="Swap" class="swapcell"><span class="cv">${amt(w.sold.amount)} ${tok(w.sold.mint)}<span class="arrow">→</span>${amt(w.bought.amount)} ${tok(w.bought.mint)}</span></td>
-      <td data-l="Via"><span class="cv">${esc(w.via ?? '?')}${named ? `<small>${esc(named)}</small>` : ''}</span></td>
+      <td data-l="Via" class="via"><span class="cv">${esc(w.via ?? '?')}${named ? `<small>${esc(named)}</small>` : ''}</span></td>
       <td data-l="Value" class="num"><span class="cv">${usd(r.valueInUsd)}</span></td>
       <td data-l="Lost in swap" class="num ${r.priceCostUsd !== null && r.priceCostUsd < 0 ? 'gain' : ''}"><span class="cv">${usd(r.priceCostUsd)}<small>${r.priceCostBps !== null ? `${per100(r.priceCostBps)} per $100` : ''}</small></span></td>
       <td data-l="Fees and tips" class="num"><span class="cv">${usd(fees)}</span></td>
