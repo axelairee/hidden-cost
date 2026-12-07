@@ -32,7 +32,10 @@ const usd = (x: number | null | undefined, sign = false): string => {
   const s = a >= 1000 ? a.toLocaleString('en-US', { maximumFractionDigits: 0 }) : a >= 1 ? a.toFixed(2) : a >= 0.01 ? a.toFixed(3) : a.toFixed(4);
   return `${x < 0 ? '−' : sign ? '+' : ''}$${s}`;
 };
-const per100 = (bps: number) => usd(bps / 100);
+const per100 = (bps: number) => {
+  const d = bps / 100;
+  return Math.abs(d) >= 0.1 && Math.abs(d) < 1000 ? `${d < 0 ? '−' : ''}$${Math.abs(d).toFixed(2)}` : usd(d);
+};
 const pct = (f: number) => (f >= 1 ? '100%' : f < 0.01 ? '<1%' : `${Math.min(99, Math.round(f * 100))}%`);
 const amt = (x: number) =>
   x >= 1e6 ? `${(x / 1e6).toFixed(2)}M` : x >= 1e3 ? x.toLocaleString('en-US', { maximumFractionDigits: 1 }) : x >= 1 ? x.toFixed(3) : x.toPrecision(3);
