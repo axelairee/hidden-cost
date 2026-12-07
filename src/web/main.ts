@@ -7,6 +7,7 @@ import type { RefPrice } from '../core/pricing';
 import { type PricedSwap, type Summary, summarize } from '../core/report';
 import type { SkipReason } from '../core/types';
 import { runReport } from './run';
+import { compareHtml, loadIndex, renderIndex } from './indexView';
 
 /** A public wallet with many plain swaps; its saved report opens the page. */
 const SAMPLE_WALLET = 'DJT1uEFuseGT8GBu8trBU9ocLHXXrRvCRSk3QKn7Xac4';
@@ -73,6 +74,7 @@ async function start(wallet: string) {
   if (running) return;
   running = true;
   history.replaceState(null, '', `?wallet=${wallet}`);
+  setView();
   $<HTMLInputElement>('wallet').value = wallet;
   document.querySelectorAll('button').forEach((b) => ((b as HTMLButtonElement).disabled = true));
   $('progress').hidden = false;
@@ -107,7 +109,7 @@ const openRow = new Set<string>();
 
 function render(v: View) {
   view = v;
-  $('report').hidden = false;
+  $('report').hidden = location.hash === '#index';
   showTab('overview');
   meta = v.meta;
   const s = summarize(v.rows, sym);
@@ -117,6 +119,11 @@ function render(v: View) {
     ? `<span class="addr">${short}</span><span class="badge">Sample</span><span>Public wallet</span><span class="sep">·</span><span>last ${v.txScanned} transactions</span><span class="sep">·</span><span>saved ${saved}</span><button type="button" id="rerun">Run it live</button>`
     : `<span class="addr">${short}</span><span class="badge live">Live</span><span>last ${v.txScanned} transactions</span>`;
   $('avatar').style.background = avatarFor(v.wallet);
+  const shareText = s.swapsCounted
+    ? `My last ${s.swapsCounted} Solana swaps cost me ${usd(s.totalUsd)} in slippage and fees: ${per100(s.totalBps)} for every $100 traded. What do yours cost?`
+    : 'What do your Solana swaps really cost?';
+  $<HTMLAnchorElement>('share-x').href = `https://x.com/intent/post?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent('https://hidden-cost.pages.dev')}`;
+  $('share-img').onclick = () => shareImage(v.wallet, s);
   $('swap-count').textContent = String(v.rows.length);
   $('rerun')?.addEventListener('click', () => start(v.wallet));
 
@@ -141,10 +148,14 @@ function render(v: View) {
     .map((p) => `<div class="panel"><span class="k"><i style="background:${p.c}"></i>${p.k}</span><span class="v${p === kinds[0] ? ' cost' : ''}">${usd(p.v)}</span><small>${p.d}</small></div>`)
     .join('');
 
-  $('insights').innerHTML =
+  const findings =
     insights(v.rows, s)
       .map((i) => `<p><b>${esc(i.title)}</b><span>${esc(i.detail)}</span></p>`)
       .join('') || '<p><span>Nothing unusual.</span></p>';
+  $('insights').innerHTML = findings;
+  loadIndex().then((d) => {
+    if (d && view === v) $('insights').innerHTML = compareHtml(d, v.rows) + findings;
+  });
   renderMini('by-via', 'App or route', s.byVia);
   renderMini('by-token', 'Token', s.byToken);
   drawScatter();
@@ -333,6 +344,69 @@ function renderTable() {
   }
 }
 
+// ---------- share image ----------
+function shareImage(wallet: string, s: Summary) {
+  const W = 1200, H = 630;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#0c0e13';
+  g.fillRect(0, 0, W, H);
+  g.fillStyle = '#12151c';
+  g.strokeStyle = '#222735';
+  g.lineWidth = 2;
+  g.beginPath();
+  g.roundRect(48, 48, W - 96, H - 96, 20);
+  g.fill();
+  g.stroke();
+  const font = (w: number, px: number) => `${w} ${px}px "Inter Variable", -apple-system, sans-serif`;
+  g.fillStyle = '#8a90a2';
+  g.font = font(500, 26);
+  g.fillText(`Wallet ${shortAddr(wallet)} · last ${s.swapsCounted} swaps priced`, 96, 130);
+  g.fillStyle = '#f2546d';
+  g.font = font(700, 120);
+  g.fillText(usd(s.totalUsd), 90, 270);
+  g.fillStyle = '#e6e8ee';
+  g.font = font(600, 36);
+  g.fillText(`hidden cost · ${per100(s.totalBps)} per $100 traded`, 96, 330);
+  const parts = [
+    ['Lost inside swaps', s.priceCostUsd, '#f2546d'],
+    ['Priority fees', s.priorityFeeUsd, '#8b7cf6'],
+    ['Network fees', s.baseFeeUsd, '#5b8def'],
+    ['Tips and app fees', s.tipUsd + s.otherFeeUsd, '#e8a33d'],
+  ] as const;
+  const tot = parts.reduce((a, p) => a + Math.max(0, p[1]), 0) || 1;
+  let x = 96;
+  for (const [, val, col] of parts) {
+    const w = (Math.max(0, val) / tot) * (W - 192);
+    if (w <= 0) continue;
+    g.fillStyle = col;
+    g.fillRect(x, 380, Math.max(3, w - 3), 14);
+    x += w;
+  }
+  g.font = font(500, 24);
+  let kx = 96;
+  for (const [k, val, col] of parts) {
+    g.fillStyle = col;
+    g.fillRect(kx, 428, 14, 14);
+    g.fillStyle = '#8a90a2';
+    const t = `${k} ${usd(val)}`;
+    g.fillText(t, kx + 22, 442);
+    kx += g.measureText(t).width + 56;
+  }
+  g.fillStyle = '#e6e8ee';
+  g.font = font(650, 30);
+  g.fillText('Hidden Cost', 96, 530);
+  g.fillStyle = '#8a90a2';
+  g.font = font(500, 24);
+  g.fillText('hidden-cost.pages.dev · priced with Coingecko on-chain data', 290, 530);
+  const a = document.createElement('a');
+  a.download = `hidden-cost-${wallet.slice(0, 6)}.png`;
+  a.href = c.toDataURL('image/png');
+  a.click();
+}
+
 // ---------- tabs ----------
 function showTab(name: string) {
   document.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
@@ -386,7 +460,23 @@ async function loadSample() {
   }
 }
 
+// ---------- views: wallet report / cost index ----------
+function setView() {
+  const v = location.hash === '#index' ? 'index' : 'report';
+  document.querySelectorAll<HTMLAnchorElement>('.views a').forEach((a) => a.classList.toggle('on', a.dataset.view === v));
+  document.querySelectorAll<HTMLElement>('[data-view-only]').forEach((e) => (e.hidden = e.dataset.viewOnly !== v));
+  $('indexView').hidden = v !== 'index';
+  $('report').hidden = v !== 'report' || !view;
+  if (v === 'index') loadIndex().then((d) => d && renderIndex(d));
+}
+addEventListener('hashchange', setView);
+$('form').addEventListener('submit', () => {
+  if (location.hash === '#index') history.replaceState(null, '', location.pathname + location.search);
+  setView();
+});
+
 const q = new URLSearchParams(location.search).get('wallet');
 loadSample().then(() => {
+  setView();
   if (q && q !== SAMPLE_WALLET) start(q);
 });

@@ -55,6 +55,31 @@ button:disabled { opacity: 0.5; cursor: progress; }
 #bar-fill { height: 100%; width: 0; background: var(--cost); transition: width 0.3s; }
 .progress p { margin: 0; font-size: 13px; color: var(--ink2); }
 
+.views { display: flex; gap: 2px; flex: none; }
+.views a { padding: 7px 10px; border-radius: 6px; color: var(--ink2); text-decoration: none; font-weight: 500; }
+.views a:hover { color: var(--ink); }
+.views a.on { color: var(--ink); background: var(--panel2); }
+
+/* index */
+.indexv .intro { padding-bottom: 18px; }
+.figures.four { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 12px; }
+.indexv .panel { margin-bottom: 12px; }
+.ix-two { margin-bottom: 12px; }
+.ix-two .panel { margin-bottom: 0; }
+table.ix td { vertical-align: middle; }
+table.ix .appname { font-weight: 600; }
+table.ix .barcell { width: 26%; }
+table.ix .mbar { height: 8px; }
+table.ix tr.best td:first-child { box-shadow: inset 2px 0 0 var(--gain); }
+table.ix .dim { color: var(--ink3); }
+.note.top { margin: -4px 0 10px; }
+.ix-findings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 28px; }
+.insights.ix-findings p { border-top: 0; padding: 0; }
+.ix-method p { color: var(--ink2); margin: 0 0 8px; max-width: 900px; }
+.compare { margin: 0 0 10px; padding: 12px 14px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line); font-size: 13px; color: var(--ink2); }
+.compare b { color: var(--ink); }
+.compare .pctl { color: var(--ink); font-weight: 600; }
+
 /* page */
 .page { max-width: 1280px; margin: 0 auto; padding: 0 20px; }
 .intro { padding: 28px 0 8px; }
@@ -63,6 +88,8 @@ button:disabled { opacity: 0.5; cursor: progress; }
 .error { color: var(--cost) !important; margin-top: 10px !important; }
 
 .walletbar { display: flex; align-items: center; gap: 12px; padding: 20px 0 14px; }
+.share { margin-left: auto; display: flex; gap: 6px; flex: none; }
+.ghost.small { height: 30px; padding: 0 10px; font-size: 12px; display: inline-flex; align-items: center; text-decoration: none; color: var(--ink); }
 .avatar { width: 36px; height: 36px; border-radius: 50%; flex: none; }
 .status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--ink2); font-size: 13px; }
 .status .addr { color: var(--ink); font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -184,6 +211,8 @@ tr.detail td { background: var(--panel2); white-space: normal; padding: 16px; }
 .tooltip b { font-weight: 600; }
 
 @media (max-width: 1000px) {
+  .figures.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ix-findings { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .top, .main-grid, .two { grid-template-columns: minmax(0, 1fr); }
   .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 20px; }
   .steps li:nth-child(2) { border-right: 0; margin-right: 0; }
@@ -192,6 +221,10 @@ tr.detail td { background: var(--panel2); white-space: normal; padding: 16px; }
 @media (max-width: 720px) {
   .bar { flex-wrap: wrap; height: auto; padding: 10px 14px; gap: 10px; }
   .search { order: 3; flex-basis: 100%; max-width: none; }
+  .views { order: 2; }
+  .walletbar { flex-wrap: wrap; }
+  .share { margin-left: 48px; }
+  .bar-right .ghost { display: none; }
   .progress { top: 0; position: static; }
   .page { padding: 0 14px; }
   .finding .big { font-size: 34px; }
@@ -206,3 +239,5 @@ tr.detail td { background: var(--panel2); white-space: normal; padding: 16px; }
   #swaps td.swapcell, #swaps td.via { white-space: normal; max-width: none; }
   .stack tr.detail td { display: block; }
 }
+.insights p.compare { border-top: 0; padding: 10px 12px; margin-bottom: 8px; }
+.insights p.compare b { display: inline; margin: 0; }

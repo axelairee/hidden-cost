@@ -14,6 +14,10 @@
         <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#1a1e2b"/><path d="M7 21h4l3-8 3 11 3-15 3 12h2" stroke="#f2546d" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <span>Hidden Cost</span>
       </a>
+      <nav class="views">
+        <a href="#" data-view="report" class="on">Wallet report</a>
+        <a href="#index" data-view="index">Cost Index</a>
+      </nav>
       <form id="form" class="search" autocomplete="off">
         <svg class="mag" viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M14 14l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         <label class="sr" for="wallet">Solana wallet address</label>
@@ -37,16 +41,58 @@
     </div>
 
     <div class="page">
-      <section class="intro">
+      <section class="intro" data-view-only="report">
         <h1>What your Solana swaps really cost</h1>
         <p>Every swap in a wallet, priced against the market at that minute with Coingecko on-chain data: slippage, price impact, priority fees and tips. Read-only.</p>
         <p id="error" class="error" hidden></p>
       </section>
 
+      <main id="indexView" class="indexv" hidden>
+        <section class="intro">
+          <h1>Solana Swap Cost Index</h1>
+          <p id="ix-sub">Loading…</p>
+        </section>
+        <div id="ix-kpis" class="figures four"></div>
+        <div class="panel">
+          <div class="panel-head"><h2>Key findings</h2></div>
+          <div id="ix-findings" class="insights ix-findings"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Trading apps, ranked by what a swap really costs</h2>
+            <p class="legend">Cost per $100 = lost in swap + all fees, on swaps with a trusted market price</p>
+          </div>
+          <div class="scroll"><table id="ix-apps" class="ix"></table></div>
+          <p class="note" id="ix-apps-note"></p>
+        </div>
+        <div class="two ix-two">
+          <div class="panel">
+            <div class="panel-head"><h2>Same kind of token, side by side</h2></div>
+            <p class="note top">Median cost per $100 by liquidity of the token's best pool (small number: priced swaps). Thin tokens cost more on any app, so compare within a column.</p>
+            <div class="scroll"><table id="ix-liq" class="ix"></table></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>Cost by trade size</h2></div>
+            <p class="note top">Median cost per $100 and median fees paid in SOL per swap.</p>
+            <div class="scroll"><table id="ix-size" class="ix"></table></div>
+          </div>
+        </div>
+        <div class="panel ix-method">
+          <div class="panel-head"><h2>How the Index is built</h2></div>
+          <p id="ix-method"></p>
+          <p>Fees paid in SOL (network fee, priority fee, Jito tips, app fees) are read straight from each transaction, so they are exact for every swap. "Lost in swap" needs a trusted market price, so it is only measured on high and medium confidence swaps; thin memecoin trades are counted for fees but not for price loss. Every number can be rebuilt from the raw data.</p>
+          <p><a href="/index-rows.jsonl" download>Download the raw data</a> (one priced swap per line, with its transaction signature) · <a href="https://github.com/axelairee/hidden-cost/blob/main/scripts/build-index.ts" target="_blank" rel="noopener">collector script</a></p>
+        </div>
+      </main>
+
       <main id="report" hidden>
         <section class="walletbar">
           <span id="avatar" class="avatar"></span>
           <div id="status" class="status"></div>
+          <div class="share">
+            <button type="button" id="share-img" class="ghost small">Save image</button>
+            <a id="share-x" class="ghost small" target="_blank" rel="noopener">Share on X</a>
+          </div>
         </section>
 
         <section class="top">

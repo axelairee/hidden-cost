@@ -4,6 +4,8 @@
 
 Paste a Solana wallet (or connect Phantom). Hidden Cost reads the wallet's recent swaps and compares each one with the market price at that minute, using Coingecko on-chain data. It adds up what the swap lost to slippage, price impact and fees taken in tokens, plus the priority fees, Jito tips and app fees paid in SOL. You see every swap on a chart, and the totals per app and per token.
 
+On top of single wallets, the **Solana Swap Cost Index** runs the same engine over hundreds of real wallets found in Coingecko's trade feeds and ranks trading apps and routes by what a swap really costs. A wallet report then shows where that wallet stands against everyone else, and what it would have saved at the Index median.
+
 Every number can be checked. Each row links to the transaction on Solscan and shows the reference price, the pool it came from, the candle time and an error range. Rows with thin or stale market data get a low-confidence flag and are left out of the totals.
 
 - Live demo: **https://hidden-cost.pages.dev** (opens on a saved report for a sample wallet; press "Run it live" or paste any wallet)
@@ -39,6 +41,23 @@ Traders don't know which app, route or token costs them the most. Hidden Cost me
 4. **Grade the doubt.** Each row is **high**, **medium** or **low** confidence, based on pool liquidity, how many seconds the last market trade was before the swap, and how much the price moved in that minute. Costs above 25% are flagged for a manual check. Only high and medium rows go into the totals. Low rows stay visible, each with the reason.
 5. **Findings.** Plain-language findings come from the numbers: what share of the cost is priority fees, which app costs more per $100, whether thin-liquidity tokens or big orders cost more, and which swap cost the most.
 
+## The Swap Cost Index
+
+![Swap Cost Index: trading apps ranked by what a swap really costs](docs/screenshot-index.png)
+
+What the first run found (404 wallets, 8,225 swaps, 8 Oct to 7 Dec 2026; every wallet counts once):
+
+- **Same tokens, very different cost.** On tokens whose best pool holds $100k to $1M, the typical wallet paid $1.24 per $100 routing via DFlow and $0.22 via Jupiter. Jupiter was the cheapest major route in every liquidity band.
+- **Where that gap comes from.** Many DFlow-routed swaps carry a front-end fee taken in tokens before the swap, set by the app that sends the trade (for example [this $100 USDC to SOL swap](https://solscan.io/tx/2SEYzhYqh8QPYKkNdLzTrpaYyqgrgvUnGr2VUwmd1T8ciCEtaQVinXicNgnxCw1srfSjf9tgiRXfBiSrWiT49Dkq), where 0.82 USDC went to a fee account). It never shows as a SOL fee.
+- **Priority fees vary 100×.** Wallets trading through one unlabelled trading program paid a median $0.061 per swap in priority fees; the typical wallet paid $0.0006.
+- **Thin tokens cost about 5× more** per $100 than tokens with over $10M of liquidity.
+
+`scripts/build-index.ts` finds takers in Coingecko's recent trades (`/onchain/networks/solana/pools/{pool}/trades`) for the busiest Solana pools and for pools of established tokens (JUP, JTO, BONK, WIF, RAY, PYTH, JitoSOL, mSOL, SOL…). Wallets that appear dozens of times a day or send 50 transactions within an hour are dropped as bots or market makers. Each remaining wallet's last 50 transactions are parsed and priced with the same code as a single-wallet report. `scripts/aggregate-index.ts` writes `public/index.json` and the raw rows `public/index-rows.jsonl` (one priced swap per line, with its signature), so anyone can rebuild every number.
+
+- **Fees paid in SOL** (network, priority, Jito tips, app fees) are read from each transaction, so they are exact for every swap.
+- **Lost in swap** needs a trusted market price, so it only uses high and medium confidence swaps. Brand-new memecoins often move more than 5% within a minute, and some pools report liquidity far below their trading volume; those swaps count for fees, not for price loss, and the page says how many swaps each number rests on.
+- Apps are compared within the same liquidity band, because thin tokens cost more on any app.
+
 ## How the Coingecko API is used
 
 Coingecko on-chain data is the core of the product. It supplies every market price the report uses. Network id: `solana`.
@@ -51,7 +70,8 @@ Coingecko on-chain data is the core of the product. It supplies every market pri
 | `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour` | Fallback when a token has no 1-minute candles near the swap (always low confidence) |
 | `GET /onchain/networks/solana/pools/{pool}` | Liquidity of the SOL/USDC reference pool |
 | `GET /onchain/networks/solana/tokens/multi/{addresses}` | Token symbols and logos |
-| `GET /onchain/networks/solana/pools/{pool}/trades` | Test fixtures: parsed swap amounts are checked against Coingecko's own trade records |
+| `GET /onchain/networks/solana/pools/{pool}/trades` | Finding real trader wallets for the Index; test fixtures check parsed swap amounts against Coingecko's own trade records |
+| `GET /onchain/networks/solana/pools?sort=h24_volume_usd_desc` | The busiest Solana pools, to sample wallets for the Index |
 
 The key stays on the server. The browser calls `/api/cg/...`, a Cloudflare Pages Function that allows only these read paths, adds the key and caches the answers. Candles that closed over an hour ago never change, so they are cached for a day. The app keeps the candles it has already fetched and reuses them for later swaps, so a 100-transaction report needs only a few dozen calls.
 
@@ -122,6 +142,8 @@ src/core/parse.ts      transaction -> wallet-side swap (legs, fees, tips, rent, 
 src/core/pricing.ts    Coingecko candles -> arrival price, band, confidence
 src/core/report.ts     cost per swap, totals per app / token / day
 scripts/snapshot.ts    saves the sample report the page opens on (public/sample.json)
+scripts/build-index.ts collects and prices swaps of real wallets for the Index
+scripts/aggregate-index.ts  builds public/index.json from those swaps
 src/core/insights.ts   plain-language findings from the totals
 src/core/coingecko.ts  Coingecko on-chain endpoints and pool ranking
 src/web/               the page (TypeScript + Vite, no framework)
