@@ -36,7 +36,7 @@ export function insights(rows: PricedSwap[], s: Summary): Insight[] {
     });
   } else if (s.priceCostUsd / s.totalUsd >= 0.6) {
     out.push({
-      title: `${Math.round((s.priceCostUsd / s.totalUsd) * 100)}% of your hidden cost is lost inside the swap`,
+      title: `${Math.floor((s.priceCostUsd / s.totalUsd) * 100)}% of your hidden cost is lost inside the swap`,
       detail: `Slippage, price impact and fees taken in tokens cost ${usd(s.priceCostUsd)}. Network fees were small next to that.`,
     });
   }

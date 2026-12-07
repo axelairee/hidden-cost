@@ -29,6 +29,8 @@ export interface RefPrice {
   lagSec: number;
   confidence: Confidence;
   notes: string[];
+  /** True when the price comes from the exchange rate against the other token of the swap. */
+  viaRate?: boolean;
 }
 
 const TF_SEC: Record<Timeframe, number> = { minute: 60, hour: 3600 };
@@ -64,9 +66,9 @@ export class PriceBook {
   }
 
   /** Candles of one pool around time ts (at least 30 periods before it). */
-  async candles(pool: string, mint: string, tf: Timeframe, ts: number): Promise<Candle[]> {
+  async candles(pool: string, mint: string, tf: Timeframe, ts: number, currency: 'usd' | 'token' = 'usd'): Promise<Candle[]> {
     const step = TF_SEC[tf];
-    const key = `${pool}|${mint}|${tf}`;
+    const key = `${pool}|${mint}|${tf}|${currency}`;
     const need = ts - 30 * step;
     const segs = this.segments.get(key) ?? [];
     let seg = segs.find((s) => s.from <= need && s.to > ts);
@@ -76,10 +78,11 @@ export class PriceBook {
       const fk = `${key}|${before}`;
       let p = this.inflight.get(fk);
       if (!p) {
-        p = this.fetch(ohlcvPath(pool, mint, tf, before, LIMIT)).then((res) => {
+        p = this.fetch(ohlcvPath(pool, mint, tf, before, LIMIT, currency)).then((res) => {
           const candles = parseCandles(res);
-          // Fewer than LIMIT candles means the pool has no older history.
-          const from = candles.length >= LIMIT ? candles[0].t : 0;
+          // Only trust what came back: the API may cap the time span of one answer,
+          // so fewer than LIMIT candles does not prove there is no older history.
+          const from = candles.length ? candles[0].t : before;
           const s = { from, to: before, candles };
           this.segments.set(key, [...(this.segments.get(key) ?? []), s]);
           return s;
@@ -105,6 +108,23 @@ export class PriceBook {
     }
     return best;
   }
+}
+
+/**
+ * Price of `mint` in units of `other`, from a pool that holds both tokens.
+ * Null when neither token's reference pools pair them directly.
+ */
+export async function directRate(book: PriceBook, mint: string, other: string, ts: number): Promise<RefPrice | null> {
+  const pools = [...(await book.poolsFor(mint)), ...(await book.poolsFor(other))].filter(
+    (p) => (p.baseMint === mint && p.quoteMint === other) || (p.baseMint === other && p.quoteMint === mint),
+  );
+  let best: RefPrice | null = null;
+  for (const pool of pools) {
+    const r = refFromCandles(mint, pool, 'minute', await book.candles(pool.address, mint, 'minute', ts, 'token'), ts);
+    if (r && (!best || rank(r) > rank(best))) best = r;
+    if (best?.confidence === 'high') break;
+  }
+  return best;
 }
 
 const rank = (r: RefPrice) => ({ high: 3, medium: 2, low: 1 })[r.confidence] - r.lagSec / 1e6;
@@ -152,7 +172,7 @@ export function refFromCandles(
   let confidence: Confidence;
   if (tf === 'minute' && reserve >= 250_000 && lagSec <= 120 && bandPct <= 0.01 && notes.length === 0) {
     confidence = 'high';
-  } else if (tf === 'minute' && reserve >= 25_000 && lagSec <= 600) {
+  } else if (tf === 'minute' && reserve >= 25_000 && lagSec <= 600 && bandPct <= 0.05) {
     confidence = 'medium';
   } else {
     confidence = 'low';

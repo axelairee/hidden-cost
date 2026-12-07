@@ -7,7 +7,7 @@ import type { RefPrice } from '../core/pricing';
 import { type RunResult, runReport } from './run';
 
 /** A public wallet with a mix of swaps, used by "try a sample wallet". */
-const SAMPLE_WALLET = '__SAMPLE__';
+const SAMPLE_WALLET = 'DJT1uEFuseGT8GBu8trBU9ocLHXXrRvCRSk3QKn7Xac4';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -15,6 +15,7 @@ const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 // ---------- formatting ----------
 const usd = (x: number | null | undefined, sign = false): string => {
   if (x === null || x === undefined || !Number.isFinite(x)) return '–';
+  if (x === 0) return '$0';
   const a = Math.abs(x);
   const s = a >= 1000 ? a.toLocaleString('en-US', { maximumFractionDigits: 0 }) : a >= 1 ? a.toFixed(2) : a >= 0.01 ? a.toFixed(3) : a.toFixed(4);
   return `${x < 0 ? '−' : sign ? '+' : ''}$${s}`;
@@ -217,7 +218,7 @@ function refBlock(title: string, r: RefPrice | null, mint: string) {
     <dt>Pool</dt><dd><a href="https://www.geckoterminal.com/solana/pools/${pool}" target="_blank" rel="noopener">${esc(r.pool.name)}</a> · ${esc(r.pool.dex)}</dd>
     <dt>Liquidity</dt><dd>${usd(r.pool.reserveUsd)}</dd>
     <dt>Candle</dt><dd>${r.timeframe} closing ${time(r.candleTime + (r.timeframe === 'minute' ? 60 : 3600))} UTC${r.lagSec > 60 ? ` (${Math.round(r.lagSec / 60)} min before)` : ''}</dd>
-    <dt>Source</dt><dd>Coingecko on-chain OHLCV</dd></dl></div>`;
+    <dt>Source</dt><dd>Coingecko on-chain OHLCV${r.viaRate ? ', exchange rate in this pool × the other token’s price' : ''}</dd></dl></div>`;
 }
 
 function renderTable() {
@@ -235,7 +236,7 @@ function renderTable() {
     tr.innerHTML = `
       <td>${time(w.blockTime)}<small><a href="https://solscan.io/tx/${w.signature}" target="_blank" rel="noopener">${shortAddr(w.signature)} ↗</a></small></td>
       <td>${amt(w.sold.amount)} ${tok(w.sold.mint)}<span class="arrow">→</span>${amt(w.bought.amount)} ${tok(w.bought.mint)}</td>
-      <td>${esc(w.via ?? '?')}<small>${esc(w.route.filter((x) => x !== w.via).slice(0, 2).join(' · '))}</small></td>
+      <td>${esc(w.via ?? '?')}<small>${esc(w.route.filter((x) => x !== w.via && !x.includes('…')).slice(0, 2).join(' · '))}</small></td>
       <td class="num">${usd(r.valueInUsd)}</td>
       <td class="num ${r.priceCostUsd !== null && r.priceCostUsd < 0 ? 'neg' : ''}">${usd(r.priceCostUsd)}<small>${r.priceCostBps !== null ? `${r.priceCostBps.toFixed(0)} bps` : ''}</small></td>
       <td class="num">${usd(fees)}</td>

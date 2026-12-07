@@ -1,7 +1,7 @@
 // Find wallets with plenty of plain swaps (for demo and tests). RPC only.
 import { SolanaRpc } from '../src/core/rpc';
 import { parseSwap } from '../src/core/parse';
-const rpc = new SolanaRpc('https://api.mainnet-beta.solana.com', 200);
+const rpc = new SolanaRpc(process.env.RPC_URL || 'https://api.mainnet-beta.solana.com', 120);
 const G = 'https://api.geckoterminal.com/api/v2/networks/solana';
 const tokens = process.argv.slice(2);
 const cands = new Set<string>();
@@ -20,7 +20,7 @@ for (const w of cands) {
   if (n++ > 120) break;
   const sigs = await rpc.signatures(w, 60);
   const span = sigs.length ? ((sigs[0].blockTime ?? 0) - (sigs.at(-1)!.blockTime ?? 0)) / 86400 : 0;
-  if (sigs.length < 8 || span < 2) continue; // skip bots (too fast) and empty wallets
+  if (sigs.length < 15 || span < 1.5) continue; // skip bots (too fast) and empty wallets
   let swaps = 0; const vias = new Set<string>(); const mints = new Set<string>();
   for (const s of sigs.slice(0, 12)) {
     if (s.err) continue;

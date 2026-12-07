@@ -83,8 +83,12 @@ export async function referencePools(f: Fetcher, mint: string): Promise<PoolInfo
 
 export type Timeframe = 'minute' | 'hour';
 
-export function ohlcvPath(pool: string, mint: string, tf: Timeframe, before: number, limit: number): string {
-  return `/networks/solana/pools/${pool}/ohlcv/${tf}?aggregate=1&before_timestamp=${before}&limit=${limit}&currency=usd&token=${mint}`;
+/**
+ * OHLCV of `mint` in a pool. currency "usd" gives its USD price; "token" gives its
+ * price in the pool's other token (no USD conversion, so less noise).
+ */
+export function ohlcvPath(pool: string, mint: string, tf: Timeframe, before: number, limit: number, currency: 'usd' | 'token' = 'usd'): string {
+  return `/networks/solana/pools/${pool}/ohlcv/${tf}?aggregate=1&before_timestamp=${before}&limit=${limit}&currency=${currency}&token=${mint}`;
 }
 
 export function parseCandles(res: any): Candle[] {

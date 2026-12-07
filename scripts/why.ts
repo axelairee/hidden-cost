@@ -2,7 +2,7 @@
 import { SolanaRpc } from '../src/core/rpc';
 import { parseSwap } from '../src/core/parse';
 const [w, n] = process.argv.slice(2);
-const rpc = new SolanaRpc('https://api.mainnet-beta.solana.com', 200);
+const rpc = new SolanaRpc(process.env.RPC_URL || 'https://api.mainnet-beta.solana.com', 120);
 for (const s of await rpc.signatures(w, Number(n ?? 10))) {
   const tx = await rpc.transaction(s.signature);
   const r = tx ? parseSwap(tx, w) : null;

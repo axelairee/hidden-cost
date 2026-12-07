@@ -39,6 +39,8 @@ export type ProgramKind = 'aggregator' | 'app' | 'dex';
 export const KNOWN_PROGRAMS: Record<string, { name: string; kind: ProgramKind }> = {
   JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4: { name: 'Jupiter', kind: 'aggregator' },
   JUP4Fb2cqiRUcaTHdrPC8h2gNsA2ETXiPDD33WcGuJB: { name: 'Jupiter v4', kind: 'aggregator' },
+  DF1ow4tspfHX9JwWJsAb9epbkA8hmpSEAtxXy1V27QBH: { name: 'DFlow', kind: 'aggregator' },
+  T1TANpTeScyeqVzzgNViGDNrkQ6qHz9KrSBS4aNXvGT: { name: 'Titan', kind: 'aggregator' },
   GMGNreQcJFufBiCTLDBgKhYEfEe9B454UjpDr5CaSLA1: { name: 'GMGN', kind: 'app' },
   BSfD6SHZigAfDWSjzD5Q41jw8LmKwtmjskPH9XW1mrRW: { name: 'Photon', kind: 'app' },
   whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc: { name: 'Orca Whirlpool', kind: 'dex' },

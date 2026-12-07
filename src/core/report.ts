@@ -1,7 +1,7 @@
 // Price each swap against the market and add up the hidden cost.
 
 import { LAMPORTS, SOL_MINT } from './constants';
-import type { Confidence, PriceBook, RefPrice } from './pricing';
+import { type Confidence, type PriceBook, type RefPrice, directRate } from './pricing';
 import type { Swap } from './types';
 
 export interface PricedSwap {
@@ -97,6 +97,20 @@ export async function priceSwapWithBook(book: PriceBook, swap: Swap): Promise<Pr
     book.priceAt(swap.bought.mint, t),
     book.priceAt(SOL_MINT, t),
   ]);
+  // When the two tokens trade in one pool, use that pool's exchange rate for the
+  // bought token: it avoids converting each side to USD separately, which adds noise.
+  const rate = soldRef ? await directRate(book, swap.bought.mint, swap.sold.mint, t) : null;
+  if (soldRef && rate && (!boughtRef || CONF_ORDER.indexOf(rate.confidence) >= CONF_ORDER.indexOf(boughtRef.confidence))) {
+    const direct: RefPrice = {
+      ...rate,
+      usd: rate.usd * soldRef.usd,
+      low: rate.low * soldRef.usd,
+      high: rate.high * soldRef.usd,
+      viaRate: true,
+    };
+    // The band now sits on the rate; the sold side's USD level only scales the result.
+    return priceSwap(swap, { ...soldRef, low: soldRef.usd, high: soldRef.usd }, direct, solRef);
+  }
   return priceSwap(swap, soldRef, boughtRef, solRef);
 }
 
