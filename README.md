@@ -6,13 +6,17 @@ Paste a Solana wallet (or connect Phantom). Hidden Cost reads the wallet's recen
 
 Every number can be checked. Each row links to the transaction on Solscan and shows the reference price, the pool it came from, the candle time and an error range. Rows with thin or stale market data get a low-confidence flag and are left out of the totals.
 
-- Live demo: _link added at deploy_
+- Live demo: **https://hidden-cost.pages.dev** (press "try a sample wallet", or open https://hidden-cost.pages.dev/?wallet=DJT1uEFuseGT8GBu8trBU9ocLHXXrRvCRSk3QKn7Xac4)
 - Demo video (3 min): _link added after recording_
 - Track: Long Tail hackathon, Trading & Financial Markets (Coingecko × Superteam)
 
 > **Built Dec 1–15, 2026** for the Long Tail hackathon. All code in this repo was written during the hackathon. It is a new project, not an extension of an earlier one.
 
-![Report](docs/screenshot-report.png)
+![Report: total hidden cost, where it went, findings, per app and per token](docs/screenshot-report.png)
+
+![Every swap with its reference prices, pool, candle and error range](docs/screenshot-swaps.png)
+
+The sample wallet is a random public wallet picked from Coingecko's trade feed for a JTO pool, chosen because it has many plain swaps. It is not linked to the author.
 
 ## Why
 
@@ -27,7 +31,7 @@ Traders don't know which app, route or token costs them the most. Hidden Cost me
 ## How it works
 
 1. **Read the wallet.** Recent transactions come from a Solana RPC (`getSignaturesForAddress`, `getTransaction`). A transaction is a plain swap when exactly one token leaves the wallet and one comes in. Wrapped and native SOL count as one asset. Refundable rent for opening or closing token accounts is not counted as a cost. A swap whose output mostly goes on to another wallet in the same transaction ("swap and send") is skipped, not counted as a loss.
-2. **Find the market price.** For each token a reference pool is chosen from Coingecko on-chain data. Pools are ranked by `min(liquidity, 24h volume)`, so pools with fake liquidity and no trading drop out. SOL and USDC use the deep Orca SOL/USDC pool. The reference is the **arrival price**: the close of the last 1-minute candle before the swap's minute, so the user's own trade cannot move it.
+2. **Find the market price.** When the two tokens of a swap trade in one pool, the bought token is priced with that pool's exchange rate times the sold token's USD price; this avoids converting each side to USD separately, which adds noise (a USDC→USDT swap would otherwise show tens of bps of fake cost). Otherwise, for each token a reference pool is chosen from Coingecko on-chain data. Pools are ranked by `min(liquidity, 24h volume)`, so pools with fake liquidity and no trading drop out. SOL and USDC use the deep Orca SOL/USDC pool. The reference is the **arrival price**: the close of the last 1-minute candle before the swap's minute, so the user's own trade cannot move it.
 3. **Price the swap.**
    - *Lost in swap* = market value of what was sold − market value of what came in.
    - Base fee, priority fee, Jito tips (to the public Jito tip accounts) and known app fees paid in SOL are added on top.
@@ -43,6 +47,7 @@ Coingecko on-chain data is the core of the product. It supplies every market pri
 |---|---|
 | `GET /onchain/networks/solana/tokens/{address}/pools` | Pick the reference pool for each token (liquidity, 24h volume, base/quote) |
 | `GET /onchain/networks/solana/pools/{pool}/ohlcv/minute` (`before_timestamp`, `currency=usd`, `token={address}`) | Arrival price and error band at the swap's minute |
+| `GET /onchain/networks/solana/pools/{pool}/ohlcv/minute` (`currency=token`) | Direct exchange rate between the two tokens of a swap when they share a pool |
 | `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour` | Fallback when a token has no 1-minute candles near the swap (always low confidence) |
 | `GET /onchain/networks/solana/pools/{pool}` | Liquidity of the SOL/USDC reference pool |
 | `GET /onchain/networks/solana/tokens/multi/{addresses}` | Token symbols and logos |
@@ -107,6 +112,8 @@ npx wrangler pages secret put CG_PRO_API_KEY --project-name hidden-cost
 npx wrangler pages secret put RPC_URL --project-name hidden-cost
 npm run deploy
 ```
+
+More screenshots: [breakdown](docs/screenshot-breakdown.png), [method](docs/screenshot-method.png).
 
 ## Project layout
 

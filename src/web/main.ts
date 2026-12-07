@@ -21,6 +21,8 @@ const usd = (x: number | null | undefined, sign = false): string => {
   return `${x < 0 ? '−' : sign ? '+' : ''}$${s}`;
 };
 const per100 = (bps: number) => usd(bps / 100);
+/** Share as a whole percent that never rounds a part up to 100% or down to 0%. */
+const pct = (f: number) => (f >= 1 ? '100%' : f < 0.01 ? '<1%' : `${Math.min(99, Math.round(f * 100))}%`);
 const amt = (x: number) =>
   x >= 1e6 ? `${(x / 1e6).toFixed(2)}M` : x >= 1e3 ? x.toLocaleString('en-US', { maximumFractionDigits: 1 }) : x >= 1 ? x.toFixed(3) : x.toPrecision(3);
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -149,7 +151,7 @@ function renderStack(s: Summary) {
     .map(
       (p) =>
         `<li><span class="sw" style="background:${p.c}"></span>${p.k}<span class="v">${usd(p.v)}</span><span class="p">${
-          p.v > 0 ? `${Math.round((p.v / pos) * 100)}%` : ''
+          p.v > 0 ? pct(p.v / pos) : ''
         }</span></li>`,
     )
     .join('');

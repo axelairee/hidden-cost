@@ -1,7 +1,7 @@
 {
   "name": "hidden-cost",
   "version": "1.0.0",
-  "description": "",
+  "description": "What did your Solana swaps really cost? Swap-by-swap hidden cost report priced with Coingecko on-chain data.",
   "main": "index.js",
   "scripts": {
     "test": "vitest run",
@@ -14,7 +14,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "type": "module",
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261203.1",
