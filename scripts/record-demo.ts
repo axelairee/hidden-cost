@@ -1,23 +1,34 @@
 // Records the demo video: a scripted browser session with on-screen captions.
 // No face, no voice. Uses the installed Google Chrome through playwright-core.
 //
-//   npx tsx scripts/record-demo.ts <app-url> <wallet>
-//   -> recordings/demo-raw.webm, then: ffmpeg -i recordings/demo-raw.webm -c:v libx264 -crf 20 recordings/demo.mp4
+// Frames come from Chrome's own screencast (CDP) and are joined with the system ffmpeg.
+//   npx tsx scripts/record-demo.ts <app-url> <wallet>   -> recordings/demo.mp4
 import { chromium, type Page } from 'playwright-core';
-import { mkdirSync, readdirSync, renameSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
 
 const [url = 'http://localhost:8788', wallet] = process.argv.slice(2);
 if (!wallet) throw new Error('usage: record-demo.ts <url> <wallet>');
 const W = 1440, H = 900;
 
-mkdirSync('recordings', { recursive: true });
+mkdirSync('recordings/frames', { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const ctx = await browser.newContext({
   viewport: { width: W, height: H },
   deviceScaleFactor: 1,
-  recordVideo: { dir: 'recordings', size: { width: W, height: H } },
 });
 const page = await ctx.newPage();
+
+// Screencast: keep every frame with its timestamp.
+const frames: { file: string; t: number }[] = [];
+const cdp = await ctx.newCDPSession(page);
+cdp.on('Page.screencastFrame', async (f: any) => {
+  const file = `recordings/frames/${String(frames.length).padStart(5, '0')}.jpg`;
+  writeFileSync(file, Buffer.from(f.data, 'base64'));
+  frames.push({ file, t: f.metadata.timestamp });
+  await cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {});
+});
+await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 90, maxWidth: W, maxHeight: H });
 const wait = (s: number) => page.waitForTimeout(s * 1000);
 
 // Caption bar and a visible cursor dot, injected into every page.
@@ -26,8 +37,8 @@ await ctx.addInitScript(() => {
     const cap = document.createElement('div');
     cap.id = '__cap';
     cap.style.cssText =
-      'position:fixed;left:50%;bottom:34px;transform:translateX(-50%);max-width:1000px;padding:14px 22px;border-radius:12px;' +
-      'background:rgba(0,0,0,.86);color:#fff;font:600 24px/1.35 -apple-system,Inter,sans-serif;text-align:center;z-index:99999;' +
+      'position:fixed;left:50%;bottom:34px;transform:translateX(-50%);max-width:1160px;padding:14px 22px;border-radius:12px;' +
+      'background:rgba(0,0,0,.86);color:#fff;font:600 28px/1.35 -apple-system,Inter,sans-serif;text-align:center;z-index:99999;' +
       'box-shadow:0 8px 30px rgba(0,0,0,.6);border:1px solid #333;transition:opacity .25s;opacity:0;pointer-events:none';
     document.body.appendChild(cap);
     const dot = document.createElement('div');
@@ -81,9 +92,26 @@ await wait(1.5);
 await moveTo('button.primary');
 await page.click('button.primary');
 await caption(page, 'It reads the wallet’s recent transactions from Solana and keeps the plain swaps…', 5);
-await caption(page, '…then prices both sides of each swap with Coingecko 1-minute on-chain candles.', 5);
-await page.waitForSelector('#report:not([hidden])', { timeout: 240_000 });
-await wait(2);
+// While it loads, explain the method (stop as soon as the report is ready).
+const loading = [
+  '…then prices both sides of each swap with Coingecko 1-minute on-chain candles.',
+  'The reference is the last price before the swap’s minute, so your own trade can’t move it.',
+  'Pools with fake liquidity are skipped: pools are ranked by liquidity AND real 24h volume.',
+  'Priority fees, Jito tips and app fees paid in SOL are counted separately.',
+  'Refundable rent for token accounts is not a cost, so it is left out.',
+];
+for (let i = 0; ; i++) {
+  const ready = await page.locator('#report:not([hidden])').count();
+  if (ready) break;
+  if (i >= loading.length) {
+    await page.waitForSelector('#report:not([hidden])', { timeout: 240_000 });
+    break;
+  }
+  await caption(page, loading[i], 0);
+  // Show each line ~5 s, but move on as soon as the report appears.
+  await page.waitForSelector('#report:not([hidden])', { timeout: 5000 }).catch(() => {});
+}
+await wait(1.5);
 
 // 3. Headline
 await scrollTo('#report', 80);
@@ -127,8 +155,20 @@ await caption(page, 'The method is on the page. Tests check parsed swaps against
 await caption(page, 'Hidden Cost: built for the Long Tail hackathon. Coingecko data + Solana on-chain data.', 5);
 await caption(page, '', 1);
 
+const end = Date.now() / 1000;
+await cdp.send('Page.stopScreencast');
 await ctx.close();
 await browser.close();
-const vid = readdirSync('recordings').filter((f) => f.endsWith('.webm') && f !== 'demo-raw.webm').sort().at(-1);
-if (vid) renameSync(`recordings/${vid}`, 'recordings/demo-raw.webm');
-console.log('saved recordings/demo-raw.webm');
+
+// Each frame lasts until the next one (screencast only sends frames on change).
+let list = 'ffconcat version 1.0\n';
+frames.forEach((f, i) => {
+  const next = i + 1 < frames.length ? frames[i + 1].t : end;
+  list += `file '${f.file.replace('recordings/', '')}'\nduration ${Math.max(0.001, next - f.t).toFixed(3)}\n`;
+});
+list += `file '${frames.at(-1)!.file.replace('recordings/', '')}'\n`;
+writeFileSync('recordings/frames.txt', list);
+execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', 'recordings/frames.txt',
+  '-vf', `fps=30,scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`,
+  '-c:v', 'libx264', '-crf', '20', '-movflags', '+faststart', 'recordings/demo.mp4']);
+console.log(`saved recordings/demo.mp4 from ${frames.length} frames`);
