@@ -7,7 +7,8 @@ import type { RefPrice } from '../core/pricing';
 import { type PricedSwap, type Summary, reliable, summarize } from '../core/report';
 import type { SkipReason } from '../core/types';
 import { runReport } from './run';
-import { compareHtml, loadIndex, renderIndex } from './indexView';
+import { openSwap } from './swap';
+import { compareHtml, loadIndex, renderIndex, saveActions, saveHtml } from './indexView';
 
 /** A public wallet with many plain swaps; its saved report opens the page. */
 const SAMPLE_WALLET = 'DJT1uEFuseGT8GBu8trBU9ocLHXXrRvCRSk3QKn7Xac4';
@@ -137,6 +138,8 @@ async function start(wallet: string) {
         while ($('ld-rows').children.length > 6) $('ld-rows').lastElementChild!.remove();
       }
     });
+    // Hide the loading panel first, so the scroll lands on the headline and not below it.
+    $('loading').hidden = true;
     render({ wallet, ...res });
     $('report').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (e) {
@@ -202,8 +205,16 @@ function render(v: View) {
       .map((i) => `<p><b>${esc(i.title)}</b><span>${esc(i.detail)}</span></p>`)
       .join('') || '<p><span>Nothing unusual.</span></p>';
   $('insights').innerHTML = findings;
+  $('save').hidden = true;
   loadIndex().then((d) => {
-    if (d && view === v) $('insights').innerHTML = compareHtml(d, v.rows) + findings;
+    if (!d || view !== v) return;
+    $('insights').innerHTML = compareHtml(d, v.rows) + findings;
+    if (s.swapsCounted) {
+      const actions = saveActions(d, v.rows, sym);
+      $('save').innerHTML = saveHtml(actions);
+      $('save').hidden = false;
+      $('save').querySelectorAll<HTMLButtonElement>('.swap-fix').forEach((b) => (b.onclick = () => openSwap(actions[Number(b.dataset.i)].swap!)));
+    }
   });
   renderMini('by-via', 'App or route', s.byVia);
   renderMini('by-token', 'Token', s.byToken);

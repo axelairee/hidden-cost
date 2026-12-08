@@ -32,6 +32,11 @@ export function makeFetcher(env: CgEnv): Fetcher {
         await new Promise((r) => setTimeout(r, 10_000 * (attempt + 1)));
         continue;
       }
+      // Timeouts and server errors are usually brief: retry a few times.
+      if ((res.status === 408 || res.status >= 500) && attempt < 4) {
+        await new Promise((r) => setTimeout(r, 2_000 * (attempt + 1)));
+        continue;
+      }
       if (res.status === 404) return null;
       if (!res.ok) throw new Error(`Coingecko ${res.status} on ${path.split('?')[0]}`);
       return res.json();

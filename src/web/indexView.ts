@@ -1,5 +1,9 @@
 // The Swap Cost Index page, and the "you vs everyone" block in a wallet report.
-import { type PricedSwap, fromPool } from '../core/report';
+import type { PricedSwap } from '../core/report';
+import { venueOf } from '../core/constants';
+import type { SwapPlan } from './swap';
+
+const shortId = (id: string) => `${id.slice(0, 4)}…${id.slice(-4)}`;
 
 export interface Stats {
   wallets: number;
@@ -18,6 +22,7 @@ export interface Stats {
   speedPerSwap: number | null;
   speedPer100: number | null;
 }
+type AppCost = { app: string; counted: number; wallets?: number; medianBps: number | null };
 export interface IndexData {
   generatedAt: string;
   from: number;
@@ -25,7 +30,7 @@ export interface IndexData {
   method: string;
   all: Stats;
   apps: (Stats & { app: string; examples: string[] })[];
-  liquidity: (Stats & { band: string; byApp: { app: string; counted: number; wallets?: number; medianBps: number | null }[] })[];
+  liquidity: (Stats & { band: string; byApp: AppCost[]; byVenue?: { venue: string; apps: AppCost[] }[] })[];
   size: (Stats & { band: string })[];
   dist: { speedPerSwap: number[]; costPer100: number[] };
   programIds?: Record<string, string>;
@@ -88,7 +93,9 @@ export function renderIndex(d: IndexData) {
         const id = d.programIds?.[x.app];
         const name = x.app.includes('…')
           ? `${id ? `<a href="https://solscan.io/account/${id}" target="_blank" rel="noopener">Unlabelled program</a>` : 'Unlabelled program'}<small>${esc(x.app)}</small>`
-          : esc(x.app);
+          : id
+            ? `<a href="https://solscan.io/account/${id}" target="_blank" rel="noopener">${esc(x.app)}</a><small>${esc(x.app === 'Unknown trading bot' ? shortId(id) : '')}</small>`
+            : esc(x.app);
         return `<tr class="${ok && i === 0 ? 'best' : ''}"><td class="appname">${name}</td><td class="num">${x.wallets}</td><td class="num">${x.swaps}</td>
           <td class="barcell">${ok ? `<div class="mbar" style="width:${Math.max(2, ((x.medianBps as number) / max) * 100)}%"></div>` : `<span class="dim">${(x.pricedWallets ?? x.wallets) < MIN_WALLETS ? 'too few wallets with a priced swap' : 'too few priced swaps'}</span>`}</td>
           <td class="num">${ok ? per100(x.medianBps) : '–'}<small>${x.counted} priced, ${x.pricedWallets ?? '?'} wallets</small></td>
@@ -97,7 +104,7 @@ export function renderIndex(d: IndexData) {
       })
       .join('') +
     '</tbody>';
-  $('ix-apps-note').textContent = `Apps with fewer than ${MIN_COUNTED} priced swaps or ${MIN_WALLETS} wallets are listed for fees only. "Unlabelled program" is a router or trading bot with no public name; it links to the program on Solscan. Every wallet gets one vote (the median of each wallet's own median), so a few very active wallets or extreme swaps cannot drive the ranking. Shares are averaged per wallet too. \"Extra SOL paid\" is SOL that left the wallet beyond the swap, network fee, priority fee and tips: mostly app and bot fees.`;
+  $('ix-apps-note').textContent = `Apps with fewer than ${MIN_COUNTED} priced swaps or ${MIN_WALLETS} wallets are listed for fees only. "Unlabelled program" is a router or trading bot with no public name; it links to the program on Solscan. \"Unknown trading bot\" is one such program (6Vo3…uTAB) that many memecoin wallets trade through. Every wallet gets one vote (the median of each wallet's own median), so a few very active wallets or extreme swaps cannot drive the ranking. Shares are averaged per wallet too. \"Extra SOL paid\" is SOL that left the wallet beyond the swap, network fee, priority fee and tips: mostly app and bot fees.`;
 
   // Apps as rows, liquidity bands as columns.
   const bandApps = apps.filter((x) => d.liquidity.some((b) => b.byApp.some((y) => y.app === x.app)));
@@ -131,17 +138,12 @@ const label = (app: string) => (app.includes('…') ? `an unlabelled program (${
 function findings(d: IndexData): { t: string; d: string }[] {
   const out: { t: string; d: string }[] = [];
   // 1. Same kind of token, cheapest vs dearest app (the band with the most priced swaps).
-  const band = [...d.liquidity].filter((b) => b.byApp.filter((x) => (x.wallets ?? 5) >= MIN_WALLETS).length >= 2).sort((a, b) => b.counted - a.counted)[0];
-  if (band) {
-    const s = [...band.byApp].filter((x) => x.medianBps !== null && (x.wallets ?? 5) >= MIN_WALLETS).sort((a, b) => (a.medianBps as number) - (b.medianBps as number));
-    const lo = s[0];
-    const hi = s.at(-1)!;
-    if (hi.medianBps! - lo.medianBps! >= 30)
-      out.push({
-        t: `Same tokens, ${(hi.medianBps! / Math.max(1, lo.medianBps!)).toFixed(1)}× the cost`,
-        d: `On tokens whose best pool holds ${band.band.toLowerCase()}, a swap via ${esc(label(hi.app))} cost a median ${per100(hi.medianBps)} per $100, against ${per100(lo.medianBps)} via ${esc(label(lo.app))} (${hi.counted} and ${lo.counted} priced swaps).`,
-      });
-  }
+  const gap = biggestGap(d);
+  if (gap)
+    out.push({
+      t: `Same tokens, ${gap.ratio.toFixed(1)}× the cost`,
+      d: `On tokens whose best pool holds ${gap.band.toLowerCase()}, the typical wallet routing via ${esc(label(gap.hi.app))} paid ${per100(gap.hi.medianBps)} per $100, against ${per100(gap.lo.medianBps)} via ${esc(label(gap.lo.app))} (${gap.hi.wallets} and ${gap.lo.wallets} wallets, ${gap.hi.counted} and ${gap.lo.counted} priced swaps).`,
+    });
   // 2. Priority fees: the app whose users pay the most per swap, against the Index median.
   const pr = d.apps.filter((a) => a.swaps >= 30 && a.wallets >= MIN_WALLETS && a.prioMedian !== null).sort((a, b) => (b.prioMedian as number) - (a.prioMedian as number))[0];
   if (pr && d.all.prioMedian && pr.prioMedian! >= d.all.prioMedian * 5)
@@ -158,6 +160,18 @@ function findings(d: IndexData): { t: string; d: string }[] {
       d: `Median ${per100(thin.medianBps)} per $100 on tokens with under $100k in their best pool, against ${per100(deep.medianBps)} on tokens with ${deep.band.toLowerCase()} (${thin.counted} and ${deep.counted} priced swaps).`,
     });
   return out;
+}
+
+/** The largest cost gap between two apps in one liquidity band, among apps used by at least 15 wallets there. */
+export function biggestGap(d: IndexData) {
+  let best: { band: string; lo: AppCost; hi: AppCost; ratio: number } | null = null;
+  for (const b of d.liquidity) {
+    const s = b.byApp.filter((x) => x.medianBps !== null && x.medianBps > 5 && (x.wallets ?? 0) >= 15).sort((x, y) => (x.medianBps as number) - (y.medianBps as number));
+    if (s.length < 2) continue;
+    const ratio = (s.at(-1)!.medianBps as number) / (s[0].medianBps as number);
+    if (!best || ratio > best.ratio) best = { band: b.band, lo: s[0], hi: s.at(-1)!, ratio };
+  }
+  return best && best.ratio >= 1.5 ? best : null;
 }
 
 /** Share of values in a sorted list that are below x. */
@@ -193,16 +207,144 @@ export function compareHtml(d: IndexData, rows: PricedSwap[]): string {
       }</p>`,
     );
   }
-  // The Index prices swaps with Coingecko candles only, so compare like with like.
-  const counted = rows.filter((r) => r.counted && !fromPool(r) && r.valueInUsd && r.totalCostUsd !== null);
+  const counted = rows.filter((r) => r.counted && r.valueInUsd && r.totalCostUsd !== null);
   const vol = counted.reduce((a, r) => a + (r.valueInUsd as number), 0);
   if (counted.length >= 3 && vol >= 50 && d.dist.costPer100.length >= 20) {
     const mine = (counted.reduce((a, r) => a + (r.totalCostUsd as number), 0) / vol) * 100;
     const pct = Math.round(below(d.dist.costPer100, mine) * 100);
     const med = median(d.dist.costPer100)!;
     out.push(
-      `<p class="compare">Total cost: <b>${money(mine)}</b> per $100 traded, against a median wallet at <b>${money(med)}</b> (${counted.length} swaps priced with Coingecko candles, as in the Index). ${pct >= 50 ? `More expensive than <span class="pctl">${pct}%</span>` : `Cheaper than <span class="pctl">${100 - pct}%</span>`} of ${d.dist.costPer100.length} wallets in the Index.</p>`,
+      `<p class="compare">Total cost: <b>${money(mine)}</b> per $100 traded, against a median wallet at <b>${money(med)}</b> (${counted.length} priced swaps). ${pct >= 50 ? `More expensive than <span class="pctl">${pct}%</span>` : `Cheaper than <span class="pctl">${100 - pct}%</span>`} of ${d.dist.costPer100.length} wallets in the Index.</p>`,
     );
   }
   return out.join('');
+}
+
+// ---------- "How to save": concrete actions from the wallet's own swaps against the Index ----------
+const BANDS = [
+  { k: 'Under $100k', lo: 0, hi: 1e5, says: 'under $100k' },
+  { k: '$100k to $1M', lo: 1e5, hi: 1e6, says: '$100k to $1M' },
+  { k: '$1M to $10M', lo: 1e6, hi: 1e7, says: '$1M to $10M' },
+  { k: 'Over $10M', lo: 1e7, hi: Infinity, says: 'over $10M' },
+];
+const liqOf = (r: PricedSwap) => Math.min(r.soldRef?.pool.reserveUsd ?? Infinity, r.boughtRef?.pool.reserveUsd ?? Infinity);
+const SOL = 'So11111111111111111111111111111111111111112';
+const STABLE = new Set([SOL, 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB']);
+
+export interface SaveAction {
+  title: string;
+  body: string;
+  saving: number;
+  link?: { href: string; text: string };
+  swap?: SwapPlan;
+}
+
+/** Actions with a number behind each one. Savings are estimates and say what they compare. */
+export function saveActions(d: IndexData, rows: PricedSwap[], sym: (mint: string) => string): SaveAction[] {
+  const out: SaveAction[] = [];
+  const counted = rows.filter((r) => r.counted && r.valueInUsd && r.totalCostUsd !== null);
+  // The priority fee most wallets stay under (75th percentile of the Index), as a cap in lamports.
+  const speeds = [...d.dist.speedPerSwap].sort((a, b) => a - b);
+  const p75 = speeds.length ? speeds[Math.floor(speeds.length * 0.75)] : 0.001;
+  const solUsd = median(rows.filter((r) => r.solRef).map((r) => r.solRef!.usd)) ?? 150;
+  const capLamports = Math.max(10_000, Math.round((p75 / solUsd) * 1e9));
+  const plan = (mint: string, rs: PricedSwap[], thin: boolean, why: string): SwapPlan | undefined => {
+    const leg = rs.flatMap((r) => [r.swap.bought, r.swap.sold]).find((l) => l.mint === mint);
+    return leg ? { mint, symbol: sym(mint), decimals: leg.decimals, maxPriorityLamports: capLamports, slippageBps: thin ? 300 : 50, why } : undefined;
+  };
+  const bps = (r: PricedSwap) => ((r.totalCostUsd as number) / (r.valueInUsd as number)) * 1e4;
+
+  // 1. Route: the same pool type, at the same liquidity, was cheaper through another app in the Index.
+  for (const b of BANDS) {
+    const band = d.liquidity.find((x) => x.band === b.k);
+    if (!band?.byVenue) continue;
+    const groups = new Map<string, PricedSwap[]>();
+    for (const r of counted) {
+      const venue = venueOf(r.swap.route);
+      if (!venue || liqOf(r) < b.lo || liqOf(r) >= b.hi) continue;
+      const k = `${venue}|${r.swap.via ?? 'Unknown'}`;
+      groups.set(k, [...(groups.get(k) ?? []), r]);
+    }
+    for (const [k, rs] of groups) {
+      const [venue, via] = k.split('|');
+      const best = band.byVenue
+        .find((v) => v.venue === venue)
+        ?.apps.filter((x) => x.medianBps !== null && x.medianBps > 0 && (x.wallets ?? 5) >= 5)
+        .sort((x, y) => (x.medianBps as number) - (y.medianBps as number))[0];
+      if (!best || best.app === via || rs.length < 3) continue;
+      const mine = median(rs.map(bps))!;
+      const bestBps = best.medianBps as number;
+      if (mine < bestBps * 1.5) continue;
+      const saving = rs.reduce((a, r) => a + Math.max(0, (r.totalCostUsd as number) - ((r.valueInUsd as number) * bestBps) / 1e4), 0);
+      if (saving < 0.5) continue;
+      const counts = new Map<string, number>();
+      for (const r of rs) {
+        const t = [r.swap.bought.mint, r.swap.sold.mint].find((m) => !STABLE.has(m));
+        if (t) counts.set(t, (counts.get(t) ?? 0) + 1);
+      }
+      const top = [...counts].sort((x, y) => y[1] - x[1])[0]?.[0];
+      const direct = best.app === venue;
+      const how = direct ? `trading directly on ${esc(venue)}` : `routing through ${esc(best.app)}`;
+      out.push({
+        title: direct ? `Trade directly on ${esc(venue)}, not via ${esc(via)}` : `Route through ${esc(best.app)} for trades like these`,
+        body: `${rs.length} of your swaps filled by ${esc(venue)} pools, in tokens with ${b.says} of liquidity, went via ${esc(via)} and cost a median ${per100(mine)} per $100. In the same kind of pool and token, the typical wallet ${how} paid ${per100(bestBps)} (${best.counted} swaps in the Index). At that cost these swaps would have lost about <b>${money(saving)}</b> less.`,
+        saving,
+        swap: top ? plan(top, rs, b.lo === 0, `Jupiter finds the route (shown below) with no bot fee and no fee from Hidden Cost, and the priority fee is capped at what three in four wallets in the Index stay under.`) : undefined,
+        link: !top
+          ? undefined
+          : best.app === 'Jupiter'
+            ? { href: `https://jup.ag/swap/SOL-${top}`, text: `Open SOL → ${sym(top)} on Jupiter` }
+            : venue === 'PumpSwap' || venue === 'Pump.fun'
+              ? { href: `https://pump.fun/coin/${top}`, text: `Open ${sym(top)} on pump.fun` }
+              : undefined,
+      });
+    }
+  }
+
+  // 2. Priority fees and tips far above what the typical wallet pays.
+  const paid = rows.filter((r) => r.swap.feePayer && r.solRef);
+  const speed = (r: PricedSwap) => (r.priorityFeeUsd ?? 0) + (r.tipUsd ?? 0);
+  if (paid.length >= 3 && d.dist.speedPerSwap.length >= 20) {
+    const mine = median(paid.map(speed))!;
+    const sorted = [...d.dist.speedPerSwap].sort((a, b) => a - b);
+    const p75 = sorted[Math.floor(sorted.length * 0.75)];
+    const extra = paid.reduce((a, r) => a + Math.max(0, speed(r) - p75), 0);
+    const solUsd = median(paid.map((r) => r.solRef!.usd))!;
+    if (mine > p75 * 3 && extra >= 0.05) {
+      const sol = p75 / solUsd;
+      out.push({
+        title: 'Set a lower max priority fee',
+        body: `You paid a median ${money(mine)} per swap in priority fees and tips. Three in four wallets in the Index pay ${money(p75)} or less and still land their swaps. Set a max priority fee of about <b>${sol < 0.0001 ? sol.toPrecision(1) : sol.toFixed(4)} SOL</b> in your wallet or trading app: on these ${paid.length} swaps you would have kept about <b>${money(extra)}</b>.`,
+        saving: extra,
+      });
+    }
+  }
+
+  // 3. Big orders in thin tokens: price impact grows with size.
+  const thin = counted.filter((r) => liqOf(r) < 1e5);
+  const big = thin.filter((r) => (r.valueInUsd as number) >= 100);
+  const small = thin.filter((r) => (r.valueInUsd as number) < 100);
+  if (big.length >= 3 && small.length >= 3) {
+    const bigBps = median(big.map(bps))!;
+    const smallBps = median(small.map(bps))!;
+    const saving = big.reduce((a, r) => a + Math.max(0, (r.totalCostUsd as number) - ((r.valueInUsd as number) * smallBps) / 1e4), 0);
+    if (bigBps > smallBps * 1.4 && saving >= 0.5) {
+      out.push({
+        title: 'Split big orders in thin tokens',
+        body: `Your ${big.length} swaps of $100 or more in tokens with under $100k of liquidity cost a median ${per100(bigBps)} per $100; your smaller ones cost ${per100(smallBps)}. In a thin pool, price impact grows with order size: splitting the order or using a limit order would have saved up to about <b>${money(saving)}</b>.`,
+        saving,
+      });
+    }
+  }
+  return out.sort((a, b) => b.saving - a.saving).slice(0, 3);
+}
+
+export function saveHtml(actions: SaveAction[]): string {
+  if (!actions.length) return '<div class="save-head"><h2>How to save</h2><p>Nothing stands out: these swaps cost about what the typical wallet in the Index pays.</p></div>';
+  return (
+    `<div class="save-head"><h2>How to save</h2><p>Biggest saving: <b>${money(actions[0].saving)}</b> on these swaps. Estimates from your own swaps and the Swap Cost Index.</p></div>` +
+    `<ol class="save-list">${actions
+      .map((a, i) => `<li><h3>${a.title}</h3><p>${a.body}</p><div class="save-do">${a.swap ? `<button type="button" class="primary small swap-fix" data-i="${i}">Swap SOL → ${esc(a.swap.symbol)} with the fix</button>` : ''}${a.link ? `<a class="ghost small" href="${a.link.href}" target="_blank" rel="noopener">${esc(a.link.text)}</a>` : ''}</div><span class="save-amt">${money(a.saving)}</span></li>`)
+      .join('')}</ol>`
+  );
 }

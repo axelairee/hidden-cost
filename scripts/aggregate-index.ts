@@ -1,10 +1,10 @@
-// Turns data/index-rows.jsonl into public/index.json for the Index page.
+// Turns <DIR>/index-rows.jsonl (DIR env, default data) into public/index.json for the Index page.
 //   npx tsx scripts/aggregate-index.ts
 // Fees paid in SOL (network, priority, Jito tips, app fees) are exact on every swap, so fee
 // stats use all swaps the wallet paid for. "Lost in swap" needs a trusted market price, so
 // price stats use only counted (high/medium confidence) swaps.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { SOL_MINT, USDC_MINT, USDT_MINT } from '../src/core/constants';
+import { SOL_MINT, USDC_MINT, USDT_MINT, venueOf } from '../src/core/constants';
 import { SolanaRpc } from '../src/core/rpc';
 
 interface Row {
@@ -13,9 +13,10 @@ interface Row {
   tot: number | null; liq: number; conf: string; ok: boolean; payer: boolean;
 }
 
+const SRC = `${process.env.DIR ?? 'data'}/index-rows.jsonl`;
 const seen = new Set<string>();
-const LATEST = Math.max(...readFileSync('data/index-rows.jsonl', 'utf8').trim().split('\n').map((l) => JSON.parse(l).t as number));
-const rows: Row[] = readFileSync('data/index-rows.jsonl', 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Row)
+const LATEST = Math.max(...readFileSync(SRC, 'utf8').trim().split('\n').map((l) => JSON.parse(l).t as number));
+const rows: Row[] = readFileSync(SRC, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Row)
   .filter((r) => (seen.has(r.sig + r.w) ? false : (seen.add(r.sig + r.w), true)))
   // Keep the Index current: swaps from the last 60 days of the data only.
   .filter((r, _i, all) => r.t >= LATEST - 60 * 86400);
@@ -25,6 +26,7 @@ const app = (r: Row) => r.via ?? 'Unknown';
 // Full ids of unlabelled top-level programs seen in the data (looked up from their transactions).
 const PROGRAM_IDS: Record<string, string> = {
   '6Vo3…uTAB': '6Vo3245eszAb5wuqEMw8mGdbfRUdKbHhDHP5LcaGuTAB',
+  'Unknown trading bot': '6Vo3245eszAb5wuqEMw8mGdbfRUdKbHhDHP5LcaGuTAB',
   'FLAS…txB9': 'FLASHX8DrLbgeR8FcfNV1F5krxYcYMUdBkrP1EPBtxB9',
   'proV…CX3u': 'proVF4pMXVaYqmy4NjniPh4pqKNfMmsihgd4wdkCX3u',
   'BLXJ…TphD': 'BLXJD1miMgFTjCNR9B9KRPnhXMQZQaANvC7EGRVeTphD',
@@ -115,6 +117,18 @@ const liquidity = LIQ.map((b) => {
         return { app: a.app, counted: x.length, wallets: new Set(x.map((r) => r.w)).size, medianBps: r1(walletMedian(x, bps)) };
       })
       .filter((x) => x.counted >= 8 && x.wallets >= 5),
+    // Same pool type too: every route into a Pump.fun curve pays Pump.fun's fee, so compare apps per venue.
+    byVenue: [...new Set(cs.map((r) => venueOf(r.route)).filter((v): v is string => !!v))]
+      .map((venue) => ({
+        venue,
+        apps: apps
+          .map((a) => {
+            const x = cs.filter((r) => app(r) === a.app && venueOf(r.route) === venue);
+            return { app: a.app, counted: x.length, wallets: new Set(x.map((r) => r.w)).size, medianBps: r1(walletMedian(x, bps)) };
+          })
+          .filter((x) => x.counted >= 8 && x.wallets >= 5),
+      }))
+      .filter((v) => v.apps.length),
   };
 });
 const SIZE = [

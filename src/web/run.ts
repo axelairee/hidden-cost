@@ -46,6 +46,10 @@ export function browserFetcher(tier: string): Fetcher {
         await new Promise((r) => setTimeout(r, 8000 * (attempt + 1)));
         continue;
       }
+      if ((res.status === 408 || res.status >= 500) && attempt < 3) {
+        await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
+        continue;
+      }
       if (res.status === 404) return null;
       if (!res.ok) throw new Error(`Coingecko API error ${res.status}`);
       return res.json();

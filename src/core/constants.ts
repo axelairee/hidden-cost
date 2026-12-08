@@ -36,8 +36,15 @@ export const PLUMBING_PROGRAMS = new Set([
 export type ProgramKind = 'aggregator' | 'app' | 'dex';
 
 /** Swap-related programs we can name. Anything else shows as its address. */
+/** The one DEX that filled a swap, from its route names; null when several or none. */
+export function venueOf(route: string[]): string | null {
+  const dexes = route.filter((n) => DEX_NAMES.has(n));
+  return dexes.length === 1 ? dexes[0] : null;
+}
 export const KNOWN_PROGRAMS: Record<string, { name: string; kind: ProgramKind }> = {
   JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4: { name: 'Jupiter', kind: 'aggregator' },
+  // No public name found. Memecoin wallets call it as the top-level program for Pump.fun and PumpSwap trades.
+  '6Vo3245eszAb5wuqEMw8mGdbfRUdKbHhDHP5LcaGuTAB': { name: 'Unknown trading bot', kind: 'app' },
   JUP4Fb2cqiRUcaTHdrPC8h2gNsA2ETXiPDD33WcGuJB: { name: 'Jupiter v4', kind: 'aggregator' },
   DF1ow4tspfHX9JwWJsAb9epbkA8hmpSEAtxXy1V27QBH: { name: 'DFlow', kind: 'aggregator' },
   T1TANpTeScyeqVzzgNViGDNrkQ6qHz9KrSBS4aNXvGT: { name: 'Titan', kind: 'aggregator' },
@@ -63,3 +70,5 @@ export const KNOWN_PROGRAMS: Record<string, { name: string; kind: ProgramKind }>
   opnb2LAfJYbRMAHHvqjCwQxanZn7ReEHp1k81EohpZb: { name: 'OpenBook v2', kind: 'dex' },
   SSwpkEEcbUqx4vtoEByFjSkhKdCT862DNVb52nZg1UZ: { name: 'Saber', kind: 'dex' },
 };
+
+const DEX_NAMES = new Set(Object.values(KNOWN_PROGRAMS).filter((p) => p.kind === 'dex').map((p) => p.name));

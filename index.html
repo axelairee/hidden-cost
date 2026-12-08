@@ -91,7 +91,7 @@
         <div class="panel ix-method">
           <div class="panel-head"><h2>How the Index is built</h2></div>
           <p id="ix-method"></p>
-          <p>Fees paid in SOL (network fee, priority fee, Jito tips, app fees) are read straight from each transaction, so they are exact for every swap. "Lost in swap" needs a trusted market price, so it is only measured on high and medium confidence swaps; thin memecoin trades are counted for fees but not for price loss. Every number can be rebuilt from the raw data.</p>
+          <p>Fees paid in SOL (network fee, priority fee, Jito tips, app fees) are read straight from each transaction, so they are exact for every swap. "Lost in swap" needs a trusted market price, so it is only measured on high and medium confidence swaps. New memecoins move too fast for 1-minute candles, so their price before the swap comes from the pool's own reserves inside the transaction, exactly as in a wallet report. Every number can be rebuilt from the raw data.</p>
           <p><a href="/index-rows.jsonl" download>Download the raw data</a> (one priced swap per line, with its transaction signature) · <a href="https://github.com/axelairee/hidden-cost/blob/main/scripts/build-index.ts" target="_blank" rel="noopener">collector script</a></p>
         </div>
       </main>
@@ -113,6 +113,8 @@
           </div>
           <div id="figures" class="figures"></div>
         </section>
+
+        <section id="save" class="panel save" hidden></section>
 
         <nav class="tabs" role="tablist">
           <button type="button" role="tab" data-tab="overview" class="on">Overview</button>
@@ -211,6 +213,16 @@
       </footer>
     </div>
     <div id="tooltip" class="tooltip" hidden></div>
+    <dialog id="swapbox" class="swapbox" aria-labelledby="sb-title">
+      <form method="dialog" class="sb-close"><button aria-label="Close">×</button></form>
+      <h2 id="sb-title">Swap with the fix</h2>
+      <p id="sb-why" class="sb-why"></p>
+      <label class="sb-amt">You pay <input id="sb-amt" type="number" min="0" step="0.01" value="0.1" /> SOL</label>
+      <div id="sb-quote"></div>
+      <button type="button" id="sb-go" class="primary" disabled>Swap in Phantom</button>
+      <p id="sb-status" class="sb-status" aria-live="polite"></p>
+      <p class="note">Hidden Cost never holds your keys or funds. Jupiter's public API builds the swap; you check and sign it in Phantom.</p>
+    </dialog>
     <script type="module" src="/src/web/main.ts"></script>
   </body>
 </html>

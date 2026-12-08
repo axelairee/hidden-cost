@@ -7,7 +7,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { makeFetcher } from '../src/server/cgFetch';
 import { PriceBook } from '../src/core/pricing';
 import { parseSwap } from '../src/core/parse';
-import { priceSwapWithBook } from '../src/core/report';
+import { fromPool, priceSwapWithBook } from '../src/core/report';
 import { SolanaRpc } from '../src/core/rpc';
 
 const WANT = Number(process.argv[2] ?? 300);
@@ -16,8 +16,10 @@ const rpc = new SolanaRpc(process.env.RPC_URL!, 110);
 const f = makeFetcher(process.env);
 const book = new PriceBook(f);
 mkdirSync('data', { recursive: true });
-const WALLETS = 'data/index-wallets.json';
-const ROWS = 'data/index-rows.jsonl';
+const DIR = process.env.OUT ?? 'data';
+mkdirSync(DIR, { recursive: true });
+const WALLETS = `${DIR}/index-wallets.json`;
+const ROWS = `${DIR}/index-rows.jsonl`;
 const done: Record<string, { swaps: number; skipped: string | null; at: string }> = existsSync(WALLETS) ? JSON.parse(readFileSync(WALLETS, 'utf8')) : {};
 
 const MAJORS = [
@@ -37,6 +39,13 @@ const MAJORS = [
 
 // 1. Candidate wallets: takers in Coingecko's recent trades for the busiest Solana pools.
 async function candidates(): Promise<string[]> {
+  // REUSE=<index-wallets.json>: run again on the wallets an earlier build kept (same sample, new pricing).
+  if (process.env.REUSE) {
+    const old: Record<string, { skipped: string | null }> = JSON.parse(readFileSync(process.env.REUSE, 'utf8'));
+    const list = Object.entries(old).filter(([, d]) => !d.skipped).map(([w]) => w);
+    console.log('reusing wallets', list.length);
+    return list;
+  }
   const pools = new Map<string, string>();
   // SEED=majors: wallets trading established tokens, so the Index is not only memecoins.
   if (process.env.SEED === 'majors') {
@@ -111,10 +120,11 @@ async function runWallet(w: string) {
             liq: Math.min(p.soldRef?.pool.reserveUsd ?? Infinity, p.boughtRef?.pool.reserveUsd ?? Infinity),
             conf: p.confidence,
             ok: p.counted,
+            src: fromPool(p) ? 'pool' : 'candles',
             payer: sw.feePayer,
           }),
         );
-      }),
+      }).catch((e) => console.log('price error', w.slice(0, 6), (e as Error).message)),
     );
   }
   await Promise.all(jobs);
@@ -125,7 +135,7 @@ async function runWallet(w: string) {
 const list = (await candidates()).filter((w) => !done[w]);
 let kept = Object.values(done).filter((d) => !d.skipped).length;
 const started = Date.now();
-const CONC = 3;
+const CONC = Number(process.env.CONC ?? 3);
 let i = 0;
 async function worker() {
   while (kept < WANT && i < list.length) {

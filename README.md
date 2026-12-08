@@ -2,7 +2,7 @@
 
 **What did your Solana swaps really cost?**
 
-Paste a Solana wallet (or connect Phantom). Hidden Cost reads the wallet's recent swaps and compares each one with the market price at that minute, using Coingecko on-chain data. It adds up what the swap lost to slippage, price impact and fees taken in tokens, plus the priority fees, Jito tips and app fees paid in SOL. You see every swap on a chart, and the totals per app and per token.
+Paste a Solana wallet (or connect Phantom). Hidden Cost reads the wallet's recent swaps and compares each one with the market price at that minute, using Coingecko on-chain data. It adds up what the swap lost to slippage, price impact and fees taken in tokens, plus the priority fees, Jito tips and app fees paid in SOL. You see every swap on a chart, the totals per app and per token, and **how to save**: concrete fixes with a dollar figure, and a button that swaps with the fix through Jupiter, signed in your own Phantom wallet.
 
 On top of single wallets, the **Solana Swap Cost Index** runs the same engine over hundreds of real wallets found in Coingecko's trade feeds and ranks trading apps and routes by what a swap really costs. A wallet report then shows where that wallet stands against everyone else, and what it would have saved at the Index median.
 
@@ -46,17 +46,17 @@ Traders don't know which app, route or token costs them the most. Hidden Cost me
 
 ![Swap Cost Index: trading apps ranked by what a swap really costs](docs/screenshot-index.png)
 
-What the first run found (404 wallets, 8,225 swaps, 8 Oct to 7 Dec 2026; every wallet counts once):
+What the latest run found (391 wallets, 8,097 swaps, 5,759 of them priced, 9 Oct to 8 Dec 2026; every wallet counts once):
 
-- **Same tokens, very different cost.** On tokens whose best pool holds $100k to $1M, the typical wallet paid $1.24 per $100 routing via DFlow and $0.22 via Jupiter. Jupiter was the cheapest major route in every liquidity band.
+- **Same tokens, very different cost.** On tokens whose best pool holds over $10M, the typical wallet paid $1.75 per $100 routing via DFlow and $0.16 via Jupiter (10.9×; 21 and 38 wallets). Jupiter was the cheapest major route in every liquidity band, memecoins included: $0.93 per $100 on tokens under $100k, against $1.58 trading directly on PumpSwap.
 - **Where that gap comes from.** Many DFlow-routed swaps carry a front-end fee taken in tokens before the swap, set by the app that sends the trade (for example [this $100 USDC to SOL swap](https://solscan.io/tx/2SEYzhYqh8QPYKkNdLzTrpaYyqgrgvUnGr2VUwmd1T8ciCEtaQVinXicNgnxCw1srfSjf9tgiRXfBiSrWiT49Dkq), where 0.82 USDC went to a fee account). It never shows as a SOL fee.
 - **Priority fees vary 100×.** Wallets trading through one unlabelled trading program paid a median $0.061 per swap in priority fees; the typical wallet paid $0.0006.
-- **Thin tokens cost about 5× more** per $100 than tokens with over $10M of liquidity.
+- **Thin tokens cost about 6× more** per $100 than tokens with over $10M of liquidity ($1.65 against $0.29).
 
 `scripts/build-index.ts` finds takers in Coingecko's recent trades (`/onchain/networks/solana/pools/{pool}/trades`) for the busiest Solana pools and for pools of established tokens (JUP, JTO, BONK, WIF, RAY, PYTH, JitoSOL, mSOL, SOL…). Wallets that appear dozens of times a day or send 50 transactions within an hour are dropped as bots or market makers. Each remaining wallet's last 50 transactions are parsed and priced with the same code as a single-wallet report. `scripts/aggregate-index.ts` writes `public/index.json` and the raw rows `public/index-rows.jsonl` (one priced swap per line, with its signature), so anyone can rebuild every number.
 
 - **Fees paid in SOL** (network, priority, Jito tips, app fees) are read from each transaction, so they are exact for every swap.
-- **Lost in swap** needs a trusted market price, so it only uses high and medium confidence swaps. Brand-new memecoins often move more than 5% within a minute, and some pools report liquidity far below their trading volume; in the Index those swaps count for fees, not for price loss, and the page says how many swaps each number rests on. (Wallet reports also price them from pool reserves, see step 3; the Index was built with candles only, and a report is compared with the Index on its candle-priced swaps.)
+- **Lost in swap** needs a trusted market price, so it only uses high and medium confidence swaps. Brand-new memecoins often move more than 5% within a minute, and some pools report liquidity far below their trading volume; so, exactly as in a wallet report, their price before the swap comes from the pool's own reserves inside the transaction (step 3). Swaps with no reliable price count for fees only, and the page says how many swaps each number rests on.
 - Apps are compared within the same liquidity band, because thin tokens cost more on any app.
 
 ## How the Coingecko API is used
@@ -83,7 +83,8 @@ Attribution: "Price data by CoinGecko" is shown under the report and in the foot
 ## How Solana is used
 
 - **On-chain data is the input.** Every swap, amount, fee and tip comes from the wallet's own mainnet transactions (`jsonParsed`, versioned transactions included), read through a Solana RPC.
-- **Wallet connect.** "Connect Phantom" reads the wallet's public address so a user can check their own wallet in one click. Nothing is signed and nothing is sent.
+- **Wallet connect.** "Connect Phantom" reads the wallet's public address so a user can check their own wallet in one click.
+- **How to save, then swap with the fix.** Each report gets a How to save panel with up to three actions, each with a dollar figure computed from the wallet's own swaps against the Index: route through a cheaper app for the same pool type and liquidity, cap the priority fee at what three in four wallets stay under, or split big orders in thin tokens. A route action has a **Swap with the fix** button: Jupiter's public Swap API quotes and builds a SOL → token swap with the priority fee capped at the Index level, the page shows the route, price impact and limits, and the user signs and sends it in Phantom (`signAndSendTransaction`). Hidden Cost never holds keys or funds, adds no fee, and its next report on that wallet shows what the new swap really cost.
 - **Solana-specific accounting.** Base fees (5,000 lamports per signature) and compute-budget priority fees are split out. SOL sent to Jito tip accounts and to known app fee wallets is counted separately. Wrapped SOL and native SOL are merged, and rent deposits and refunds on token accounts are not counted as costs. Routes are named from program ids: Jupiter, Orca, Raydium, Meteora, Pump.fun, PumpSwap, GMGN, Photon and others.
 
 ## Are the numbers right?
