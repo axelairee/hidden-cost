@@ -11,7 +11,7 @@ import { openSwap } from './swap';
 import { compareHtml, loadIndex, renderIndex, saveActions, saveHtml } from './indexView';
 
 /** A public wallet with many plain swaps; its saved report opens the page. */
-const SAMPLE_WALLET = 'DJT1uEFuseGT8GBu8trBU9ocLHXXrRvCRSk3QKn7Xac4';
+const SAMPLE_WALLET = 'HPLNyZ9PtuWt7f7hhjEu1QMe65buWQ6j6oBABdtKihhk';
 
 interface View {
   wallet: string;
