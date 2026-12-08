@@ -133,17 +133,20 @@ await wait(0.4);
 mark('swaps');
 await wait(3);
 const pooled = page.locator('#swaps tbody tr.main:not(.lowconf)').nth(1);
+// (a wallet report row: its detail shows the market price used and where it came from)
 await pooled.scrollIntoViewIfNeeded();
 await moveTo(pooled);
 await pooled.click();
 mark('pool-detail');
 await wait(5);
-const fake = page.locator('#swaps tbody tr.main', { hasText: 'no reliable price' }).filter({ hasText: 'not real' }).first();
-await fake.evaluate((el: HTMLElement) => { el.style.scrollMarginTop = '260px'; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
-await wait(1.2);
-mark('fake');
-await moveTo(fake.locator('.fake'));
-await wait(4);
+const fake = page.locator('#swaps tbody tr.main').filter({ hasText: 'not real' }).first();
+if (await fake.count()) {
+  await fake.evaluate((el: HTMLElement) => { el.style.scrollMarginTop = '260px'; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  await wait(1.2);
+  mark('fake');
+  await moveTo(fake.locator('.fake'));
+  await wait(4);
+}
 
 // 4. The Index.
 await top();
