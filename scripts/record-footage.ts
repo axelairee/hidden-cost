@@ -7,13 +7,15 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 
 const [url = 'https://hidden-cost.pages.dev', wallet] = process.argv.slice(2);
 if (!wallet) throw new Error('usage: record-footage.ts <url> <wallet>');
-// Layout at 1280x720, captured at 1.5x: 1920x1080 frames with readable type.
-const W = 1280, H = 720, SCALE = 1.5;
+// A 1920x1080 window with the page zoomed 1.5x: the 1280x720 layout, rendered sharp at 1920x1080.
+// (Headless screencasts ignore deviceScaleFactor and would deliver 1280x720 frames.)
+const W = 1920, H = 1080, SCALE = 1, ZOOM = 1.5;
 
 rmSync('recordings/ffr', { recursive: true, force: true });
 mkdirSync('recordings/ffr', { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: SCALE });
+await ctx.addInitScript((z) => addEventListener('DOMContentLoaded', () => { document.documentElement.style.zoom = String(z); }), ZOOM);
 const page: Page = await ctx.newPage();
 
 const frames: { file: string; t: number }[] = [];
@@ -37,8 +39,9 @@ await ctx.addInitScript(() => {
       'border:2px solid #f2546d;z-index:99998;pointer-events:none;transition:left .45s ease,top .45s ease;left:-50px;top:-50px';
     document.body.appendChild(dot);
     addEventListener('mousemove', (e) => {
-      dot.style.left = `${e.clientX}px`;
-      dot.style.top = `${e.clientY}px`;
+      const z = Number(document.documentElement.style.zoom) || 1;
+      dot.style.left = `${e.clientX / z}px`;
+      dot.style.top = `${e.clientY / z}px`;
     });
   });
 });
@@ -50,8 +53,10 @@ async function moveTo(sel: string | ReturnType<Page['locator']>, steps = 22) {
 async function scrollTo(sel: string, offset = 70) {
   await page.evaluate(
     ([s, o]) => {
-      const el = document.querySelector(s as string)!;
-      window.scrollTo({ top: el.getBoundingClientRect().top + scrollY - (o as number), behavior: 'smooth' });
+      // scrollIntoView + scroll-margin works the same with or without CSS zoom.
+      const el = document.querySelector(s as string) as HTMLElement;
+      el.style.scrollMarginTop = `${o}px`;
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     },
     [sel, offset],
   );
@@ -65,7 +70,7 @@ const top = async () => {
 await page.goto(url);
 await page.waitForSelector('#figures div');
 await wait(1.5);
-await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: W * SCALE, maxHeight: H * SCALE });
+await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 96, maxWidth: W * SCALE, maxHeight: H * SCALE });
 await wait(0.5);
 
 // 1. The sample report.
@@ -100,12 +105,25 @@ await scrollTo('#save', 80);
 mark('save');
 await moveTo('#save .save-list li h3');
 await wait(4);
-const btn = page.locator('#save .save-list a').first();
-if (await btn.count()) await moveTo(btn);
-await wait(3);
 mark('save-2');
 await moveTo(page.locator('#save .save-list li').nth(1));
 await wait(4);
+// Swap with the fix: open the box and show the quote. Never press Swap.
+const fix = page.locator('#save .swap-fix').first();
+if (await fix.count()) {
+  await moveTo(fix);
+  await wait(0.6);
+  await fix.click();
+  mark('swapbox');
+  await page.waitForSelector('#sb-quote dl', { timeout: 20_000 });
+  await wait(1);
+  await moveTo('#sb-quote dl');
+  await wait(4);
+  await moveTo('#sb-go');
+  await wait(3);
+  await page.keyboard.press('Escape');
+  await wait(0.6);
+}
 
 // 3. Swaps: real rows, a fake ticker, a pool-priced row, an unreliable row.
 await scrollTo('.tabs', 60);
@@ -121,7 +139,7 @@ await pooled.click();
 mark('pool-detail');
 await wait(5);
 const fake = page.locator('#swaps tbody tr.main', { hasText: 'no reliable price' }).filter({ hasText: 'not real' }).first();
-await fake.evaluate((el) => window.scrollTo({ top: el.getBoundingClientRect().top + scrollY - 260, behavior: 'smooth' }));
+await fake.evaluate((el: HTMLElement) => { el.style.scrollMarginTop = '260px'; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
 await wait(1.2);
 mark('fake');
 await moveTo(fake.locator('.fake'));
@@ -170,8 +188,8 @@ frames.forEach((f, i) => {
 list += `file '${frames.at(-1)!.file.replace('recordings/', '')}'\n`;
 writeFileSync('recordings/ffr.txt', list);
 execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', 'recordings/ffr.txt',
-  '-vf', `fps=30,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,format=yuv420p`,
-  '-c:v', 'libx264', '-crf', '18', '-movflags', '+faststart', 'recordings/footage.mp4']);
+  '-vf', `fps=30,format=yuv420p`,
+  '-c:v', 'libx264', '-crf', '14', '-preset', 'slow', '-tune', 'stillimage', '-movflags', '+faststart', 'recordings/footage.mp4']);
 writeFileSync('recordings/footage-marks.json', JSON.stringify(marks.map((m) => ({ name: m.name, t: +(m.t - t0).toFixed(2) })), null, 1));
 console.log('saved recordings/footage.mp4', frames.length, 'frames');
 console.log(marks.map((m) => `${m.name} ${(m.t - t0).toFixed(1)}`).join('\n'));
