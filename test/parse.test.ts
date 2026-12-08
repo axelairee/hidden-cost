@@ -79,3 +79,45 @@ describe('parseSwap on known transactions', () => {
     expect(parseSwap(tx, '11111111111111111111111111111112').ok).toBe(false);
   });
 });
+
+describe('pool reserves read from the transaction (memecoin pricing)', () => {
+  it('Pump.fun bonding curve buy: virtual reserves, solved SOL reserve agrees with the curve lamports', () => {
+    const { wallet, tx } = load('pumpfun-curve-buy');
+    const r = parseSwap(tx, wallet);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const p = r.swap.pool!;
+    expect(p.kind).toBe('curve');
+    expect(p.quote).toBe(SOL_MINT);
+    expect(p.mint).toBe(r.swap.bought.mint);
+    expect(p.preToken).toBeCloseTo(642_201_899.618759 + 73_000_000, 3);
+    // 30 virtual SOL + 15.036 SOL held by the curve (less rent), within 1%.
+    expect(p.preQuote / (30 + 15.036161692 - 0.0015)).toBeGreaterThan(0.99);
+    expect(p.preQuote / (30 + 15.036161692 - 0.0015)).toBeLessThan(1.01);
+    // The wallet paid more SOL than the tokens were worth at the pool's price before the trade.
+    const atMid = r.swap.bought.amount * (p.preQuote / p.preToken);
+    expect(r.swap.sold.amount).toBeGreaterThan(atMid);
+    expect((r.swap.sold.amount - atMid) / r.swap.sold.amount).toBeLessThan(0.05);
+  });
+
+  it('PumpSwap pool with virtual SOL: the solved reserve is above the real SOL in the vault', () => {
+    const { wallet, tx } = load('pumpswap-virtual-sell');
+    const r = parseSwap(tx, wallet);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const p = r.swap.pool!;
+    expect(p.kind).toBe('amm');
+    expect(p.dex).toBe('PumpSwap');
+    expect(p.realQuote).toBeCloseTo(1.218175077, 6);
+    expect(p.preQuote).toBeGreaterThan(10 * p.realQuote);
+    const atMid = r.swap.sold.amount * (p.preQuote / p.preToken);
+    expect(atMid).toBeGreaterThan(r.swap.bought.amount);
+  });
+
+  it('a swap split across several venues gets no pool price', () => {
+    const { wallet, tx } = load('multihop-meme-buy');
+    const r = parseSwap(tx, wallet);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.swap.pool).toBeUndefined();
+  });
+});

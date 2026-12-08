@@ -31,6 +31,8 @@ export interface RefPrice {
   notes: string[];
   /** True when the price comes from the exchange rate against the other token of the swap. */
   viaRate?: boolean;
+  /** 'pool': the pool's own reserves just before the swap, read from the transaction. */
+  source?: 'candles' | 'pool';
 }
 
 const TF_SEC: Record<Timeframe, number> = { minute: 60, hour: 3600 };

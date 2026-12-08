@@ -1,5 +1,5 @@
 // The Swap Cost Index page, and the "you vs everyone" block in a wallet report.
-import type { PricedSwap } from '../core/report';
+import { type PricedSwap, fromPool } from '../core/report';
 
 export interface Stats {
   wallets: number;
@@ -193,14 +193,15 @@ export function compareHtml(d: IndexData, rows: PricedSwap[]): string {
       }</p>`,
     );
   }
-  const counted = rows.filter((r) => r.counted && r.valueInUsd && r.totalCostUsd !== null);
+  // The Index prices swaps with Coingecko candles only, so compare like with like.
+  const counted = rows.filter((r) => r.counted && !fromPool(r) && r.valueInUsd && r.totalCostUsd !== null);
   const vol = counted.reduce((a, r) => a + (r.valueInUsd as number), 0);
   if (counted.length >= 3 && vol >= 50 && d.dist.costPer100.length >= 20) {
     const mine = (counted.reduce((a, r) => a + (r.totalCostUsd as number), 0) / vol) * 100;
     const pct = Math.round(below(d.dist.costPer100, mine) * 100);
     const med = median(d.dist.costPer100)!;
     out.push(
-      `<p class="compare">Total cost: <b>${money(mine)}</b> per $100 traded, against a median wallet at <b>${money(med)}</b>. ${pct >= 50 ? `More expensive than <span class="pctl">${pct}%</span>` : `Cheaper than <span class="pctl">${100 - pct}%</span>`} of ${d.dist.costPer100.length} wallets in the Index.</p>`,
+      `<p class="compare">Total cost: <b>${money(mine)}</b> per $100 traded, against a median wallet at <b>${money(med)}</b> (${counted.length} swaps priced with Coingecko candles, as in the Index). ${pct >= 50 ? `More expensive than <span class="pctl">${pct}%</span>` : `Cheaper than <span class="pctl">${100 - pct}%</span>`} of ${d.dist.costPer100.length} wallets in the Index.</p>`,
     );
   }
   return out.join('');

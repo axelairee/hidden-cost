@@ -2,7 +2,7 @@
 
 import { LAMPORTS, SOL_MINT } from './constants';
 import { type Confidence, type PriceBook, type RefPrice, directRate } from './pricing';
-import type { Swap } from './types';
+import type { PoolState, Swap } from './types';
 
 export interface PricedSwap {
   swap: Swap;
@@ -33,7 +33,13 @@ const CONF_ORDER: Confidence[] = ['low', 'medium', 'high'];
 const minConf = (...c: Confidence[]) => CONF_ORDER[Math.min(...c.map((x) => CONF_ORDER.indexOf(x)))];
 
 /** Above this the row is almost surely not a plain swap (or a price is wrong). */
-const OUTLIER_BPS = 2500;
+export const OUTLIER_BPS = 2500;
+
+/** False when the row's price-based numbers are not worth showing (no price, or an absurd result). */
+export const reliable = (r: PricedSwap) => r.priceCostBps !== null && (r.counted || Math.abs(r.priceCostBps) <= OUTLIER_BPS);
+
+/** True when either side was priced from the pool's own reserves rather than Coingecko candles. */
+export const fromPool = (r: PricedSwap) => r.soldRef?.source === 'pool' || r.boughtRef?.source === 'pool';
 
 export function priceSwap(swap: Swap, soldRef: RefPrice | null, boughtRef: RefPrice | null, solRef: RefPrice | null): PricedSwap {
   const flags: string[] = [];
@@ -91,6 +97,51 @@ export function priceSwap(swap: Swap, soldRef: RefPrice | null, boughtRef: RefPr
 }
 
 export async function priceSwapWithBook(book: PriceBook, swap: Swap): Promise<PricedSwap> {
+  const byCandles = await priceWithCandles(book, swap);
+  if (byCandles.counted || !swap.pool) return byCandles;
+  const byPool = await priceWithPool(book, swap, swap.pool);
+  return byPool?.counted ? byPool : byCandles;
+}
+
+/**
+ * Fallback for new and thin tokens (memecoins), where 1-minute candles are too sparse or move too
+ * much: the arrival price is the pool's own price just before the swap, from its reserves in this
+ * transaction. The quote token (SOL or USDC) is still priced with Coingecko candles.
+ */
+async function priceWithPool(book: PriceBook, swap: Swap, pool: PoolState): Promise<PricedSwap | null> {
+  const q = await book.priceAt(pool.quote, swap.blockTime);
+  if (!q || q.confidence === 'low') return null;
+  const quoteRef: RefPrice = { ...q, low: q.usd, high: q.usd };
+  const usd = (pool.preQuote / pool.preToken) * q.usd;
+  const tokenRef: RefPrice = {
+    mint: pool.mint,
+    usd,
+    low: usd,
+    high: usd,
+    pool: {
+      address: pool.account,
+      name: pool.kind === 'curve' ? 'Bonding curve' : 'Pool vaults',
+      dex: pool.dex,
+      reserveUsd: pool.realQuote * q.usd * (pool.kind === 'curve' ? 1 : 2),
+      volume24hUsd: 0,
+      baseMint: pool.mint,
+      quoteMint: pool.quote,
+    },
+    timeframe: 'minute',
+    candleTime: swap.blockTime,
+    lagSec: 0,
+    confidence: 'medium',
+    notes: [
+      `Priced from the ${pool.dex} pool's own reserves just before this swap, read from the transaction. Something earlier in the same block (such as a sandwich) is not seen.`,
+    ],
+    source: 'pool',
+  };
+  const solRef = pool.quote === SOL_MINT ? quoteRef : await book.priceAt(SOL_MINT, swap.blockTime);
+  const buy = swap.bought.mint === pool.mint;
+  return priceSwap(swap, buy ? quoteRef : tokenRef, buy ? tokenRef : quoteRef, solRef);
+}
+
+async function priceWithCandles(book: PriceBook, swap: Swap): Promise<PricedSwap> {
   const t = swap.blockTime;
   const [soldRef, boughtRef, solRef] = await Promise.all([
     book.priceAt(swap.sold.mint, t),

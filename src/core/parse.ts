@@ -7,8 +7,9 @@ import {
   KNOWN_PROGRAMS,
   PLUMBING_PROGRAMS,
   SOL_MINT,
+  USDC_MINT,
 } from './constants';
-import type { RpcInstruction, RpcTransaction, SkipReason, Swap } from './types';
+import type { Leg, PoolState, RpcInstruction, RpcTransaction, SkipReason, Swap } from './types';
 
 /** SOL transfers to these accounts are app fees (front-end or bot fees), not swap input. */
 export const APP_FEE_ACCOUNTS = new Set(['gmgn9Mu1YGUmBihL8ujWAq1HunqoFHh9f2zSnbJ4DBp']);
@@ -193,6 +194,8 @@ export function parseSwap(tx: RpcTransaction, wallet: string): ParseResult {
     if (sentOn > 0.01 * (boughtRaw + sentOn)) return { ok: false, reason: 'swap-and-send' };
   }
 
+  const route0 = route;
+  const pool = poolState(tx, wallet, sold, bought, route0);
   const sigs = tx.transaction.signatures.length;
   const baseFee = feePayer ? Math.min(meta.fee, BASE_FEE_PER_SIG * sigs) : 0;
   return {
@@ -212,6 +215,97 @@ export function parseSwap(tx: RpcTransaction, wallet: string): ParseResult {
       rentLamports: rentOpened - rentClosed,
       route,
       via,
+      ...(pool ? { pool } : {}),
     },
   };
+}
+
+// Pump.fun bonding curve: price uses virtual reserves. A new curve starts with 1,000,000,000
+// real tokens against 1,073,000,000 virtual tokens and 30 virtual SOL.
+const CURVE_TOKEN_OFFSET = 73_000_000;
+const CURVE_VIRTUAL_SOL = 30;
+const CURVE_RENT_SOL = 0.0015;
+/** Pool fee that stays inside the pool (the LP share), by venue. Fees sent out of the pool are measured directly. */
+const POOL_FEE: Record<string, number> = { 'Pump.fun': 0, PumpSwap: 0.002, 'Raydium AMM': 0.0025, 'Raydium CPMM': 0.0025 };
+const CP_DEXES: Record<string, string> = {
+  'Pump.fun': 'Pump.fun bonding curve',
+  PumpSwap: 'PumpSwap',
+  'Raydium AMM': 'Raydium AMM',
+  'Raydium CPMM': 'Raydium CPMM',
+};
+
+/**
+ * Find the one pool that filled the swap and its reserves before it. Returns undefined
+ * unless the pool's own in and out amounts match a constant-product trade, so a wrong
+ * account (a fee wallet, a second hop, a concentrated-liquidity pool) is never used.
+ */
+export const poolDebug: { log: ((m: string) => void) | null } = { log: null };
+export function poolState(tx: RpcTransaction, wallet: string, sold: Leg, bought: Leg, route: string[]): PoolState | undefined {
+  const meta = tx.meta!;
+  const quotes = new Set([SOL_MINT, USDC_MINT]);
+  const buy = quotes.has(sold.mint) && !quotes.has(bought.mint);
+  const sell = quotes.has(bought.mint) && !quotes.has(sold.mint);
+  if (!buy && !sell) return poolDebug.log?.('not token/quote'), undefined;
+  const token = buy ? bought : sold;
+  const quote = buy ? sold : bought;
+  const dexes = route.filter((r) => CP_DEXES[r]);
+  // Only one venue in the route; with several, the swap may have been split.
+  const named = route.filter((r) => !r.includes('…') && r !== route[0]);
+  if (dexes.length !== 1 || named.some((r) => r !== dexes[0] && r !== 'Jupiter')) return poolDebug.log?.('route ' + route.join('>')), undefined;
+
+  const keys = tx.transaction.message.accountKeys.map((k) => k.pubkey);
+  type Bal = { owner: string; mint: string; pre: number; post: number };
+  const bals = new Map<number, Bal>();
+  const ui = (a: { amount: string; decimals: number }) => Number(a.amount) / 10 ** a.decimals;
+  for (const b of meta.preTokenBalances ?? []) if (b.owner && b.owner !== wallet) bals.set(b.accountIndex, { owner: b.owner, mint: b.mint, pre: ui(b.uiTokenAmount), post: 0 });
+  for (const b of meta.postTokenBalances ?? []) {
+    if (!b.owner || b.owner === wallet) continue;
+    const x = bals.get(b.accountIndex) ?? { owner: b.owner, mint: b.mint, pre: 0, post: 0 };
+    x.post = ui(b.uiTokenAmount);
+    bals.set(b.accountIndex, x);
+  }
+  // The pool's token vault: moved the opposite way to the wallet, by about the same amount.
+  let vault: Bal | undefined;
+  for (const b of bals.values()) {
+    if (b.mint !== token.mint) continue;
+    const d = b.post - b.pre;
+    if ((buy ? -d : d) <= 0) continue;
+    const r = Math.abs(d) / token.amount;
+    if (r < 0.97 || r > 1.05) continue;
+    if (!vault || Math.abs(r - 1) < Math.abs(Math.abs(vault.post - vault.pre) / token.amount - 1)) vault = b;
+  }
+  if (!vault) return poolDebug.log?.('no vault'), undefined;
+  const dex = dexes[0];
+
+  // Token reserve: the vault's balance (plus the fixed virtual tokens of a Pump.fun curve).
+  // Quote reserve: solved from the pool's own in and out amounts with x·y = k, because the
+  // quote side can be partly virtual (Pump.fun curves, PumpSwap pools with virtual SOL).
+  let kind: PoolState['kind'], preToken: number, postToken: number, realQuote: number, quoteIn: number, quoteOut: number;
+  const qv = [...bals.values()].find((b) => b.owner === vault!.owner && b.mint === quote.mint && b.post !== b.pre);
+  if (qv && dex !== 'Pump.fun') {
+    kind = 'amm';
+    [preToken, postToken, realQuote] = [vault.pre, vault.post, qv.pre];
+    [quoteIn, quoteOut] = qv.post > qv.pre ? [qv.post - qv.pre, 0] : [0, qv.pre - qv.post];
+  } else if (!qv && dex === 'Pump.fun' && quote.mint === SOL_MINT) {
+    const i = keys.indexOf(vault.owner);
+    if (i < 0) return poolDebug.log?.('curve key'), undefined;
+    kind = 'curve';
+    preToken = vault.pre + CURVE_TOKEN_OFFSET;
+    postToken = vault.post + CURVE_TOKEN_OFFSET;
+    realQuote = Math.max(0, meta.preBalances[i] / 1e9 - CURVE_RENT_SOL);
+    const d = (meta.postBalances[i] - meta.preBalances[i]) / 1e9;
+    [quoteIn, quoteOut] = d > 0 ? [d, 0] : [0, -d];
+  } else return poolDebug.log?.(`no quote side ${dex} qv=${!!qv}`), undefined;
+  const tokenIn = postToken - preToken;
+  if (buy ? !(quoteIn > 0 && tokenIn < 0) : !(tokenIn > 0 && quoteOut > 0)) return poolDebug.log?.('flows'), undefined;
+  const keep = 1 - (POOL_FEE[dex] ?? 0); // share of the input that trades; the pool fee stays in the pool
+  const preQuote = buy
+    ? (preToken * quoteIn * keep) / -tokenIn - quoteIn * keep
+    : (quoteOut * (preToken + tokenIn * keep)) / (tokenIn * keep);
+  if (!(preToken > 0 && preQuote > 0)) return poolDebug.log?.('reserves'), undefined;
+  // The solved reserve must agree with what the pool holds: a curve's lamports (within 10%),
+  // or at least the real SOL/USDC in an AMM's vault (more is fine: virtual reserves).
+  if (kind === 'curve' ? Math.abs(preQuote / (CURVE_VIRTUAL_SOL + realQuote) - 1) > 0.1 : preQuote < 0.95 * realQuote)
+    return poolDebug.log?.(`${dex} solved ${preQuote.toFixed(3)} real ${realQuote.toFixed(3)}`), undefined;
+  return { kind, account: vault.owner, dex: CP_DEXES[dex], mint: token.mint, quote: quote.mint, preToken, preQuote, realQuote };
 }

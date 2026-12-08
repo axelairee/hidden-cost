@@ -1,10 +1,10 @@
 import './style.css';
-import { SOL_MINT } from '../core/constants';
+import { SOL_MINT, USDC_MINT, USDT_MINT } from '../core/constants';
 import type { TokenMeta } from '../core/coingecko';
 import { insights } from '../core/insights';
 import { shortAddr } from '../core/parse';
 import type { RefPrice } from '../core/pricing';
-import { type PricedSwap, type Summary, summarize } from '../core/report';
+import { type PricedSwap, type Summary, reliable, summarize } from '../core/report';
 import type { SkipReason } from '../core/types';
 import { runReport } from './run';
 import { compareHtml, loadIndex, renderIndex } from './indexView';
@@ -30,6 +30,8 @@ const usd = (x: number | null | undefined, sign = false): string => {
   if (x === null || x === undefined || !Number.isFinite(x)) return '–';
   if (x === 0) return '$0';
   const a = Math.abs(x);
+  // Memecoin prices can be a millionth of a cent: keep two significant digits.
+  if (a < 0.0001) return `${x < 0 ? '−' : sign ? '+' : ''}$${a.toFixed(Math.min(14, 1 - Math.floor(Math.log10(a))))}`;
   const s = a >= 1000 ? a.toLocaleString('en-US', { maximumFractionDigits: 0 }) : a >= 1 ? a.toFixed(2) : a >= 0.01 ? a.toFixed(3) : a.toFixed(4);
   return `${x < 0 ? '−' : sign ? '+' : ''}$${s}`;
 };
@@ -45,10 +47,34 @@ const time = (t: number) => new Date(t * 1000).toISOString().slice(0, 16).replac
 const day = (t: number) => new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 let meta = new Map<string, TokenMeta>();
-const sym = (mint: string) => (mint === SOL_MINT ? 'SOL' : meta.get(mint)?.symbol ?? shortAddr(mint));
+// Tickers that scam tokens copy. A token using one of them with a different mint is not the real one.
+const REAL_MINTS: Record<string, string[]> = {
+  USDC: [USDC_MINT],
+  USDT: [USDT_MINT],
+  SOL: [SOL_MINT],
+  WSOL: [SOL_MINT],
+  USD: [],
+  PYUSD: ['2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo'],
+  USD1: ['USD1ttGY1N17NEEHLmELoaybftRBUSErhqYiQzvEmuB'],
+};
+/** True when a token borrows the ticker of SOL or a stablecoin but is not that token. */
+const fake = (mint: string) => {
+  const s = meta.get(mint)?.symbol?.trim().toUpperCase();
+  return !!s && s in REAL_MINTS && !REAL_MINTS[s].includes(mint);
+};
+const sym = (mint: string) => {
+  if (mint === SOL_MINT) return 'SOL';
+  const s = meta.get(mint)?.symbol;
+  if (!s) return shortAddr(mint);
+  return fake(mint) ? `${s} (not real)` : s;
+};
 const tok = (mint: string) => {
   const m = meta.get(mint);
   const img = m?.image ? `<img src="${esc(m.image)}" alt="" onerror="this.remove()">` : '';
+  if (fake(mint)) {
+    const s = meta.get(mint)!.symbol;
+    return `<span class="tok">${img}${esc(s)}<span class="fake" title="Uses the ${esc(s)} ticker but is a different token (mint ${shortAddr(mint)}), not the real ${esc(s)}">not real</span></span>`;
+  }
   return `<span class="tok">${img}${esc(sym(mint))}</span>`;
 };
 
@@ -74,19 +100,42 @@ async function start(wallet: string) {
   if (running) return;
   running = true;
   history.replaceState(null, '', `?wallet=${wallet}`);
+  // Never show the previous report under a new address: show this wallet's progress instead.
+  view = undefined;
   setView();
   $<HTMLInputElement>('wallet').value = wallet;
   document.querySelectorAll('button').forEach((b) => ((b as HTMLButtonElement).disabled = true));
-  $('progress').hidden = false;
   const limit = Number($<HTMLSelectElement>('limit').value);
+  $('ld-addr').textContent = shortAddr(wallet);
+  $('ld-avatar').style.background = avatarFor(wallet);
+  $('ld-rows').innerHTML = '';
+  $('loading').hidden = false;
+  $('loading').scrollIntoView({ block: 'nearest' });
+  let soFar = 0, vol = 0;
   try {
-    const res = await runReport(wallet, limit, (p) => {
+    const res = await runReport(wallet, limit, (p, row) => {
       const pctDone = p.total ? (p.scanned / p.total) * 80 + (p.swaps ? (p.priced / p.swaps) * 20 : 20) * (p.scanned / p.total) : 2;
-      $('bar-fill').style.width = `${Math.min(100, pctDone)}%`;
-      $('progress-text').textContent =
+      $('ld-fill').style.width = `${Math.min(100, pctDone)}%`;
+      $('ld-step').textContent =
         p.phase === 'signatures'
-          ? 'Reading the wallet’s recent transactions from Solana…'
-          : `Read ${p.scanned} of ${p.total} transactions. ${p.swaps} swaps found, ${p.priced} priced with Coingecko.`;
+          ? `Reading the last ${limit} transactions from Solana…`
+          : p.phase === 'transactions'
+            ? `Reading transaction ${p.scanned} of ${p.total} and pricing each swap with Coingecko…`
+            : 'Pricing the last swaps…';
+      $('ld-tx').textContent = `${p.scanned} / ${p.total || limit}`;
+      $('ld-swaps').textContent = String(p.swaps);
+      $('ld-priced').textContent = String(p.priced);
+      if (row?.counted) {
+        soFar += row.totalCostUsd ?? 0;
+        vol += row.valueInUsd ?? 0;
+        $('ld-cost').textContent = usd(soFar);
+        $('ld-per').textContent = vol ? `${per100((soFar / vol) * 1e4)} per $100` : '';
+        const li = document.createElement('li');
+        const lbl = (m: string) => (m === SOL_MINT ? 'SOL' : m === USDC_MINT ? 'USDC' : m === USDT_MINT ? 'USDT' : shortAddr(m));
+        li.innerHTML = `<span>${time(row.swap.blockTime)}</span><span>${amt(row.swap.sold.amount)} ${lbl(row.swap.sold.mint)} → ${amt(row.swap.bought.amount)} ${lbl(row.swap.bought.mint)}</span><span>${usd(row.valueInUsd)}</span><b>${usd(row.totalCostUsd)}</b>`;
+        $('ld-rows').prepend(li);
+        while ($('ld-rows').children.length > 6) $('ld-rows').lastElementChild!.remove();
+      }
     });
     render({ wallet, ...res });
     $('report').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -94,7 +143,7 @@ async function start(wallet: string) {
     showError(`Something went wrong: ${(e as Error).message}. Try again in a minute.`);
   } finally {
     running = false;
-    $('progress').hidden = true;
+    $('loading').hidden = true;
     document.querySelectorAll('button').forEach((b) => ((b as HTMLButtonElement).disabled = false));
   }
 }
@@ -206,7 +255,7 @@ function drawScatter() {
   const v = view;
   const W = scatterBox.clientWidth;
   const H = scatterBox.clientHeight;
-  const rows = v.rows.filter((r) => r.totalCostUsd !== null && r.valueInUsd);
+  const rows = v.rows.filter((r) => r.totalCostUsd !== null && r.valueInUsd && reliable(r));
   if (W === 0) return;
   if (!rows.length) {
     scatterBox.innerHTML = '<p class="hint">No priced swaps to draw.</p>';
@@ -240,7 +289,8 @@ function drawScatter() {
   const nT = W < 520 ? 3 : 5;
   for (let i = 0; i <= nT; i++) {
     const t = t0 + (span * i) / nT;
-    svg += `<text x="${x(t)}" y="${H - 8}" text-anchor="${i === 0 ? 'start' : i === nT ? 'end' : 'middle'}">${day(t)}</text>`;
+    const lab = span < 4 * 86400 ? `${day(t)} ${new Date(t * 1000).toISOString().slice(11, 16)}` : day(t);
+    svg += `<text x="${x(t)}" y="${H - 8}" text-anchor="${i === 0 ? 'start' : i === nT ? 'end' : 'middle'}">${lab}</text>`;
   }
   // Big dots first so small ones stay on top and clickable.
   const order = [...rows].sort((a, b) => (b.valueInUsd as number) - (a.valueInUsd as number));
@@ -284,6 +334,12 @@ scatterRO.observe(scatterBox);
 // ---------- table ----------
 function refBlock(title: string, r: RefPrice | null, mint: string) {
   if (!r) return `<div><h4>${title}</h4><p>No market price found near this time.</p></div>`;
+  if (r.source === 'pool')
+    return `<div><h4>${title}: ${esc(sym(mint))}</h4><dl>
+    <dt>Market price</dt><dd>${usd(r.usd)}, the pool's price just before this swap</dd>
+    <dt>Pool</dt><dd><a href="https://solscan.io/account/${r.pool.address}" target="_blank" rel="noopener">${esc(r.pool.name)}</a>, ${esc(r.pool.dex)}</dd>
+    <dt>Liquidity</dt><dd>${usd(r.pool.reserveUsd)}</dd>
+    <dt>Source</dt><dd>The pool's reserves in this transaction (x·y = k). New tokens trade too fast for 1-minute candles, so this replaces them; the SOL or USDC side is still priced with Coingecko.</dd></dl></div>`;
   return `<div><h4>${title}: ${esc(sym(mint))}</h4><dl>
     <dt>Market price</dt><dd>${usd(r.usd)} (range ${usd(r.low)} to ${usd(r.high)})</dd>
     <dt>Pool</dt><dd><a href="https://www.geckoterminal.com/solana/pools/${r.pool.address}" target="_blank" rel="noopener">${esc(r.pool.name)}</a>, ${esc(r.pool.dex)}</dd>
@@ -305,16 +361,17 @@ function renderTable() {
     const tr = document.createElement('tr');
     tr.dataset.sig = w.signature;
     tr.className = `main${r === worst ? ' worst' : ''}${r.counted ? '' : ' lowconf'}`;
+    const ok = reliable(r);
     const range = r.priceCostLowUsd !== null && r.priceCostHighUsd !== null ? `${usd(r.priceCostLowUsd)} to ${usd(r.priceCostHighUsd)}` : '';
     const named = w.route.filter((x) => x !== w.via && !x.includes('…')).slice(0, 2).join(', ');
     tr.innerHTML = `
       <td data-l="Time"><span class="cv">${time(w.blockTime)}<small><a href="https://solscan.io/tx/${w.signature}" target="_blank" rel="noopener">${shortAddr(w.signature)} on Solscan</a></small></span></td>
       <td data-l="Swap" class="swapcell"><span class="cv">${amt(w.sold.amount)} ${tok(w.sold.mint)}<span class="arrow">→</span>${amt(w.bought.amount)} ${tok(w.bought.mint)}</span></td>
       <td data-l="Via" class="via"><span class="cv">${esc(w.via ?? '?')}${named ? `<small>${esc(named)}</small>` : ''}</span></td>
-      <td data-l="Value" class="num"><span class="cv">${usd(r.valueInUsd)}</span></td>
-      <td data-l="Lost in swap" class="num ${r.priceCostUsd !== null && r.priceCostUsd < 0 ? 'gain' : ''}"><span class="cv">${usd(r.priceCostUsd)}<small>${r.priceCostBps !== null ? `${per100(r.priceCostBps)} per $100` : ''}</small></span></td>
-      <td data-l="Fees and tips" class="num"><span class="cv">${usd(fees)}</span></td>
-      <td data-l="Total" class="num ${r.counted && (r.totalCostUsd ?? 0) > 0 ? 'cost' : ''}"><span class="cv"><b>${usd(r.totalCostUsd)}</b></span></td>
+      <td data-l="Value" class="num"><span class="cv">${ok ? usd(r.valueInUsd) : '–'}</span></td>
+      <td data-l="Lost in swap" class="num ${ok && r.priceCostUsd !== null && r.priceCostUsd < 0 ? 'gain' : ''}"><span class="cv">${ok ? `${usd(r.priceCostUsd)}<small>${r.priceCostBps !== null ? `${per100(r.priceCostBps)} per $100` : ''}</small>` : '<span class="noprice">no reliable price</span>'}</span></td>
+      <td data-l="Fees and tips" class="num"><span class="cv">${usd(r.solRef ? (r.baseFeeUsd ?? 0) + (r.priorityFeeUsd ?? 0) + (r.tipUsd ?? 0) + (r.otherFeeUsd ?? 0) : fees)}</span></td>
+      <td data-l="Total" class="num ${r.counted && (r.totalCostUsd ?? 0) > 0 ? 'cost' : ''}"><span class="cv"><b>${ok ? usd(r.totalCostUsd) : '–'}</b></span></td>
       <td data-l="Confidence"><span class="cv"><span class="conf ${r.confidence}">${r.confidence === 'none' ? 'no price' : r.confidence}</span></span></td>`;
     const det = document.createElement('tr');
     det.className = 'detail';
@@ -323,9 +380,9 @@ function renderTable() {
         ${refBlock('Sold', r.soldRef, w.sold.mint)}
         ${refBlock('Bought', r.boughtRef, w.bought.mint)}
         <div><h4>The sum</h4><dl>
-          <dt>Market value out</dt><dd>${amt(w.sold.amount)} ${esc(sym(w.sold.mint))} = ${usd(r.valueInUsd)}</dd>
+          ${ok ? `<dt>Market value out</dt><dd>${amt(w.sold.amount)} ${esc(sym(w.sold.mint))} = ${usd(r.valueInUsd)}</dd>
           <dt>Market value in</dt><dd>${amt(w.bought.amount)} ${esc(sym(w.bought.mint))} = ${usd(r.valueOutUsd)}</dd>
-          <dt>Lost in swap</dt><dd>${usd(r.priceCostUsd)}${range ? ` (range ${range})` : ''}</dd>
+          <dt>Lost in swap</dt><dd>${usd(r.priceCostUsd)}${range && r.priceCostLowUsd !== r.priceCostHighUsd ? ` (range ${range})` : ''}</dd>` : '<dt>Lost in swap</dt><dd>No reliable market price for this swap, so it is not measured. Fees below are exact.</dd>'}
           <dt>Network fee</dt><dd>${usd(r.baseFeeUsd)}</dd>
           <dt>Priority fee</dt><dd>${usd(r.priorityFeeUsd)}</dd>
           <dt>Jito tip</dt><dd>${usd(r.tipUsd)}</dd>

@@ -68,6 +68,28 @@ export interface Swap {
   route: string[];
   /** Top-level program that started the swap (the app or aggregator), if known. */
   via: string | null;
+  /** State of the single pool that filled the swap, read from this transaction, when it can be proven. */
+  pool?: PoolState;
+}
+
+/**
+ * Reserves of the pool just before the swap, from the transaction's own balances.
+ * Only set for constant-product pools (Pump.fun bonding curve, PumpSwap, Raydium AMM/CPMM)
+ * after checking that the pool's in and out amounts follow x·y = k.
+ */
+export interface PoolState {
+  kind: 'curve' | 'amm';
+  /** The pool account (bonding curve, or the owner of the pool's token vaults). */
+  account: string;
+  dex: string;
+  /** The token priced (not SOL or USDC) and the token it is quoted in. */
+  mint: string;
+  quote: string;
+  /** Reserves used for the price, in token units (virtual reserves for a bonding curve). */
+  preToken: number;
+  preQuote: number;
+  /** Real quote-token liquidity in the pool before the swap. */
+  realQuote: number;
 }
 
 export type SkipReason =
