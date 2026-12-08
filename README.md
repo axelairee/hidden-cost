@@ -9,7 +9,7 @@ On top of single wallets, the **Solana Swap Cost Index** runs the same engine ov
 Every number can be checked. Each row links to the transaction on Solscan and shows the reference price, the pool it came from, the candle time and an error range. Rows with thin or stale market data get a low-confidence flag and are left out of the totals.
 
 - Live demo: **https://hidden-cost.pages.dev** (opens on a saved report for a sample wallet; press "Run it live" or paste any wallet)
-- Demo video (3 min): _link added after recording_
+- Demo video (1 min 49 s): **https://youtu.be/-6s0Qgk0ZK8**
 - Track: Long Tail hackathon, Trading & Financial Markets (Coingecko × Superteam)
 
 > **Built Dec 1–15, 2026** for the Long Tail hackathon. All code in this repo was written during the hackathon. It is a new project, not an extension of an earlier one.
